@@ -1,0 +1,533 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CalendarRange,
+  Edit3,
+  Eye,
+  Filter,
+  Lock,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Table2,
+  Trash2,
+} from "lucide-react";
+import {
+  ActionTask,
+  Department,
+  PMBOK_PHASES,
+  PRIORITY_OPTIONS,
+  PmbokPhase,
+  ProjectConfig,
+  RoleScope,
+  TaskPriority,
+  TaskStatus,
+} from "../types/actionPlan";
+import {
+  buildProjectMonthSpans,
+  formatDateIndo,
+  getEffectiveTaskFlag,
+  getYearMonth,
+} from "../utils/trackerAnalytics";
+import { PriorityText, StatusIndicator } from "./StatusBadge";
+
+interface ActionPlanTrackerProps {
+  tasks: ActionTask[];
+  departments: string[];
+  activeScope: RoleScope;
+  simulatedDate: string;
+  projectConfig: ProjectConfig;
+  initialPhaseFilter: PmbokPhase | "ALL";
+  onClearInitialPhaseFilter: () => void;
+  onOpenAddModal: () => void;
+  onOpenEditModal: (task: ActionTask) => void;
+  onOpenUpdateModal: (task: ActionTask) => void;
+  onQuickProgressChange: (taskId: string, progress: number) => void;
+  onDeleteTask: (taskId: string) => void;
+  onSwitchToTimeline: () => void;
+}
+
+export function ActionPlanTracker({
+  tasks,
+  departments,
+  activeScope,
+  simulatedDate,
+  projectConfig,
+  initialPhaseFilter,
+  onClearInitialPhaseFilter,
+  onOpenAddModal,
+  onOpenEditModal,
+  onOpenUpdateModal,
+  onQuickProgressChange,
+  onDeleteTask,
+  onSwitchToTimeline,
+}: ActionPlanTrackerProps) {
+  const [search, setSearch] = useState("");
+  const [deptFilter, setDeptFilter] = useState<Department | "ALL">("ALL");
+  const [phaseFilter, setPhaseFilter] = useState<PmbokPhase | "ALL">(
+    initialPhaseFilter
+  );
+  const [statusFilter, setStatusFilter] = useState<TaskStatus | "ALL">("ALL");
+  const [monthFilter, setMonthFilter] = useState<string>("ALL");
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "ALL">("ALL");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [showOtherDeptsReadOnly, setShowOtherDeptsReadOnly] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPhaseFilter(initialPhaseFilter);
+  }, [initialPhaseFilter]);
+
+  const monthOptions = useMemo(
+    () => buildProjectMonthSpans(projectConfig.startDate, projectConfig.endDate),
+    [projectConfig.startDate, projectConfig.endDate]
+  );
+
+  const filteredTasks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+
+    return tasks
+      .filter((task) => {
+        if (activeScope !== "ALL" && !showOtherDeptsReadOnly) {
+          if (task.department !== activeScope) return false;
+        }
+        if (activeScope === "ALL" && deptFilter !== "ALL") {
+          if (task.department !== deptFilter) return false;
+        }
+        if (phaseFilter !== "ALL" && task.phase !== phaseFilter) {
+          return false;
+        }
+        if (monthFilter !== "ALL") {
+          const startYm = getYearMonth(task.startDate);
+          const endYm = getYearMonth(task.deadline);
+          if (startYm !== monthFilter && endYm !== monthFilter) return false;
+        }
+        if (statusFilter !== "ALL" && task.status !== statusFilter) {
+          return false;
+        }
+        if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
+          return false;
+        }
+        if (q) {
+          const hay =
+            `${task.id} ${task.title} ${task.phase} ${task.pic} ${task.department} ${task.lastUpdateNote} ${task.blockerNote || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (activeScope !== "ALL") {
+          const aMatch = a.department === activeScope ? 0 : 1;
+          const bMatch = b.department === activeScope ? 0 : 1;
+          if (aMatch !== bMatch) return aMatch - bMatch;
+        }
+        return a.deadline.localeCompare(b.deadline);
+      });
+  }, [
+    tasks,
+    activeScope,
+    showOtherDeptsReadOnly,
+    deptFilter,
+    phaseFilter,
+    monthFilter,
+    statusFilter,
+    priorityFilter,
+    search,
+  ]);
+
+  const resetFilters = () => {
+    setSearch("");
+    setDeptFilter("ALL");
+    setPhaseFilter("ALL");
+    onClearInitialPhaseFilter();
+    setMonthFilter("ALL");
+    setStatusFilter("ALL");
+    setPriorityFilter("ALL");
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-3">
+            <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+              {activeScope !== "ALL"
+                ? `Rencana Kerja — ${activeScope}`
+                : `Rencana Kerja (${projectConfig.programPeriodLabel})`}
+            </h2>
+            <span className="text-xs font-mono text-slate-500 tabular-nums">
+              {filteredTasks.length} item
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white text-slate-900 rounded-md shadow-xs whitespace-nowrap shrink-0"
+              >
+                <Table2 className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
+                <span>Tabel</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSwitchToTimeline}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Timeline Gantt</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+          <div className="flex-1 min-w-[200px] relative">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari rencana kerja, fase, PIC, atau kendala..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-600"
+            />
+          </div>
+
+          <select
+            value={phaseFilter}
+            onChange={(e) => {
+              const val = e.target.value as PmbokPhase | "ALL";
+              setPhaseFilter(val);
+              if (val === "ALL") onClearInitialPhaseFilter();
+            }}
+            aria-label="Filter Fase PMBOK"
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="ALL">Semua Fase PMBOK</option>
+            {PMBOK_PHASES.map((phase, idx) => (
+              <option key={phase} value={phase}>
+                0{idx + 1}. {phase}
+              </option>
+            ))}
+          </select>
+
+          {activeScope === "ALL" ? (
+            <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value as Department | "ALL")}
+              aria-label="Filter Departemen"
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+            >
+              <option value="ALL">Semua Departemen</option>
+              {departments.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowOtherDeptsReadOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                showOtherDeptsReadOnly
+                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {showOtherDeptsReadOnly ? "Sembunyikan Dept Lain" : "Tampilkan Dept Lain"}
+              </span>
+            </button>
+          )}
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as TaskStatus | "ALL")}
+            aria-label="Filter Status"
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="ALL">Semua Status</option>
+            <option value="Completed">Selesai</option>
+            <option value="In Progress">Sedang Berjalan</option>
+            <option value="At Risk">Berisiko / Tertunda</option>
+            <option value="Overdue">Terlambat / Terkendala</option>
+            <option value="Not Started">Belum Mulai</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              showAdvancedFilters || monthFilter !== "ALL" || priorityFilter !== "ALL"
+                ? "bg-blue-50 text-blue-700 border-blue-200"
+                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Filter Lanjutan</span>
+          </button>
+        </div>
+
+        {showAdvancedFilters && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              aria-label="Filter Bulan"
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+            >
+              <option value="ALL">Semua Bulan Proyek</option>
+              {monthOptions.map((m) => (
+                <option key={m.ym} value={m.ym}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(e) =>
+                setPriorityFilter(e.target.value as TaskPriority | "ALL")
+              }
+              aria-label="Filter Prioritas"
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+            >
+              <option value="ALL">Semua Prioritas</option>
+              {PRIORITY_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            {(monthFilter !== "ALL" || priorityFilter !== "ALL" || phaseFilter !== "ALL") && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-xs font-medium text-slate-500 hover:text-slate-900 underline"
+              >
+                Reset Filter
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        {filteredTasks.length === 0 ? (
+          <div className="py-12 px-6 text-center">
+            <SlidersHorizontal className="w-7 h-7 text-slate-300 mx-auto mb-2" />
+            <p className="text-sm font-medium text-slate-800">
+              {tasks.length === 0
+                ? "Belum ada rencana kerja yang tercatat."
+                : "Tidak ada data yang sesuai dengan kriteria filter."}
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              {tasks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  Reset Filter
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Tambah Rencana</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[880px]">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <th className="py-3 px-4 w-[34%]">Rencana Kerja, Fase & PIC</th>
+                  <th className="py-3 px-3 w-[16%]">Jadwal (Mulai – Selesai)</th>
+                  <th className="py-3 px-3 w-[18%]">Progres</th>
+                  <th className="py-3 px-3 w-[18%]">Status & Prioritas</th>
+                  <th className="py-3 px-4 w-[14%] text-right">Tindakan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {filteredTasks.map((task) => {
+                  const isEditable =
+                    activeScope === "ALL" || task.department === activeScope;
+                  const flag = getEffectiveTaskFlag(
+                    task,
+                    simulatedDate,
+                    projectConfig
+                  );
+
+                  return (
+                    <tr
+                      key={task.id}
+                      className={`transition-colors ${
+                        isEditable
+                          ? "hover:bg-slate-50/80"
+                          : "bg-slate-50/40 opacity-80"
+                      }`}
+                    >
+                      <td className="py-3.5 px-4 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                          <span className="font-semibold text-slate-800">
+                            {task.department}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-blue-700 font-medium">
+                            {task.phase}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>PIC: {task.pic}</span>
+                          {!isEditable && (
+                            <span className="inline-flex items-center gap-1 text-slate-500">
+                              <span aria-hidden="true">·</span>
+                              <Lock className="w-3 h-3" aria-hidden="true" />
+                              <span>Baca Saja</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-medium text-slate-900 mt-1 leading-snug">
+                          {task.title}
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1 line-clamp-1">
+                          {task.lastUpdateNote}
+                        </p>
+                        {task.blockerNote && (
+                          <p className="mt-1.5 inline-flex items-start gap-1.5 text-xs text-red-700 bg-red-50/80 border border-red-200/80 px-2 py-1 rounded">
+                            <AlertTriangle
+                              className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>{task.blockerNote}</span>
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-3 align-top font-mono text-xs text-slate-700 tabular-nums">
+                        <div>Mulai: {formatDateIndo(task.startDate, true)}</div>
+                        <div className="mt-1 font-semibold text-slate-900">
+                          Selesai: {formatDateIndo(task.deadline, true)}
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-3 align-top">
+                        <div className="flex items-center justify-between text-xs mb-1.5">
+                          <span className="text-slate-500">Realisasi</span>
+                          <span className="font-mono font-bold text-slate-900 tabular-nums">
+                            {task.progress}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          disabled={!isEditable}
+                          value={task.progress}
+                          onChange={(e) =>
+                            onQuickProgressChange(task.id, Number(e.target.value))
+                          }
+                          aria-label={`Progress ${task.title}`}
+                          className={`w-full progress-slider ${
+                            !isEditable ? "opacity-50 cursor-not-allowed" : ""
+                          }`}
+                        />
+                      </td>
+
+                      <td className="py-3.5 px-3 align-top space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusIndicator status={task.status} />
+                          <PriorityText priority={task.priority} />
+                        </div>
+                        {flag && (
+                          <div
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded border inline-block whitespace-nowrap ${
+                              flag.tone === "red"
+                                ? "bg-red-50 text-red-700 border-red-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            }`}
+                          >
+                            {flag.label}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 align-top text-right">
+                        {isEditable ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onOpenUpdateModal(task)}
+                              className="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap"
+                            >
+                              Perbarui
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenEditModal(task)}
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors"
+                              title="Ubah Detail"
+                              aria-label={`Ubah ${task.title}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            {confirmDeleteId === task.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteTask(task.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="px-2 py-1 text-[11px] font-medium text-white bg-red-600 rounded hover:bg-red-700"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-1.5 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(task.id)}
+                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                title="Hapus"
+                                aria-label={`Hapus ${task.title}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">
+                            Terkunci
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

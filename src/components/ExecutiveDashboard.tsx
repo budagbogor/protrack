@@ -1,0 +1,577 @@
+import { useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BellRing,
+  CheckCircle2,
+  Clock,
+  TrendingUp,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  ActionTask,
+  Department,
+  PmbokPhase,
+  ProjectConfig,
+  RoleScope,
+} from "../types/actionPlan";
+import {
+  DashboardMetrics,
+  diffDays,
+  formatDateIndo,
+  getEffectiveTaskFlag,
+} from "../utils/trackerAnalytics";
+import { PriorityText, StatusIndicator } from "./StatusBadge";
+
+interface ExecutiveDashboardProps {
+  metrics: DashboardMetrics;
+  activeScope: RoleScope;
+  simulatedDate: string;
+  projectConfig: ProjectConfig;
+  onSelectDepartment: (dept: Department) => void;
+  onSelectPhase: (phase: PmbokPhase) => void;
+  onOpenUpdateModal: (task: ActionTask) => void;
+  onNavigateView: (view: "tracker" | "ai") => void;
+}
+
+export function ExecutiveDashboard({
+  metrics,
+  activeScope,
+  simulatedDate,
+  projectConfig,
+  onSelectDepartment,
+  onSelectPhase,
+  onOpenUpdateModal,
+  onNavigateView,
+}: ExecutiveDashboardProps) {
+  const [chartTab, setChartTab] = useState<"dept" | "trend">("dept");
+
+  const paceDelta = metrics.readinessPct - metrics.expectedPacePct;
+  const paceTone =
+    paceDelta >= 0
+      ? "text-emerald-700"
+      : paceDelta >= -10
+      ? "text-amber-700"
+      : "text-red-700";
+
+  const needsAttentionCount = metrics.atRiskCount + metrics.overdueCount;
+
+  const kpiCards = [
+    {
+      label: "Tingkat Kesiapan",
+      value: `${metrics.readinessPct}%`,
+      sub: `Target: ${metrics.expectedPacePct}% (${paceDelta >= 0 ? "+" : ""}${paceDelta}%)`,
+      subClass: paceTone,
+      icon: TrendingUp,
+      accent: "text-blue-600",
+    },
+    {
+      label: "Rencana Selesai",
+      value: `${metrics.completedCount}/${metrics.totalTasks}`,
+      sub:
+        metrics.totalTasks > 0
+          ? `${Math.round((metrics.completedCount / metrics.totalTasks) * 100)}% terealisasi`
+          : "0 data",
+      subClass: "text-emerald-700",
+      icon: CheckCircle2,
+      accent: "text-emerald-600",
+    },
+    {
+      label: "Dalam Pelaksanaan",
+      value: String(metrics.inProgressCount),
+      sub: `Belum mulai: ${metrics.notStartedCount}`,
+      subClass: "text-slate-500",
+      icon: Clock,
+      accent: "text-blue-600",
+    },
+    {
+      label: "Deviasi & Risiko",
+      value: String(needsAttentionCount),
+      sub: `Berisiko: ${metrics.atRiskCount} · Terlambat: ${metrics.overdueCount}`,
+      subClass: needsAttentionCount > 0 ? "text-red-700" : "text-emerald-700",
+      icon: AlertTriangle,
+      accent: needsAttentionCount > 0 ? "text-red-600" : "text-slate-400",
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <section aria-label="Ringkasan Metrik Kesiapan">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {kpiCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.label}
+                className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-500">
+                    {card.label}
+                  </span>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${card.accent}`}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div>
+                  <div className="text-3xl font-bold font-mono text-slate-900 tabular-nums tracking-tight">
+                    {card.value}
+                  </div>
+                  <p className={`mt-1 text-xs font-medium tabular-nums ${card.subClass}`}>
+                    {card.sub}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Siklus Proyek 5 Fase PMBOK */}
+      <section
+        aria-label="Progres Siklus Proyek PMBOK"
+        className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            Siklus Proyek (5 Fase PMBOK)
+          </h2>
+          <span className="text-xs text-slate-500 font-mono">
+            {projectConfig.projectCode} · PIC: {projectConfig.projectLead}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {metrics.phaseStats.map((item, idx) => {
+            const gap = item.readinessPct - item.expectedPct;
+            const barColor =
+              item.total === 0
+                ? "bg-slate-300"
+                : item.readinessPct === 100
+                ? "bg-emerald-600"
+                : gap < -projectConfig.behindTolerancePct
+                ? "bg-red-600"
+                : gap < -5
+                ? "bg-amber-500"
+                : "bg-blue-600";
+
+            return (
+              <button
+                key={item.phase}
+                type="button"
+                onClick={() => onSelectPhase(item.phase)}
+                className="text-left p-3.5 rounded-lg border border-slate-200 bg-slate-50/40 hover:bg-white hover:border-blue-300 transition-colors flex flex-col justify-between gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-1 text-xs">
+                  <span className="font-mono font-semibold text-slate-400">
+                    0{idx + 1}
+                  </span>
+                  <span className="font-mono text-slate-500 tabular-nums">
+                    {item.completed}/{item.total} selesai
+                  </span>
+                </div>
+                <div className="text-xs font-semibold text-slate-900 leading-snug min-h-[2rem] flex items-center">
+                  {item.phase}
+                </div>
+                <div>
+                  <div className="flex items-baseline justify-between mb-1">
+                    <span className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                      {item.readinessPct}%
+                    </span>
+                    {item.atRiskOrOverdue > 0 && (
+                      <span className="text-[11px] font-medium text-red-700 font-mono tabular-nums">
+                        {item.atRiskOrOverdue} deviasi
+                      </span>
+                    )}
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${item.readinessPct}%` }}
+                      className={`h-full ${barColor} transition-all duration-300`}
+                    />
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+              {chartTab === "dept"
+                ? "Capaian per Departemen"
+                : `Tren Kesiapan (${formatDateIndo(projectConfig.startDate, true)} – ${formatDateIndo(projectConfig.endDate, true)})`}
+            </h2>
+
+            <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setChartTab("dept")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  chartTab === "dept"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Per Departemen
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartTab("trend")}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  chartTab === "trend"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tren Periode
+              </button>
+            </div>
+          </div>
+
+          <div className="h-72 w-full">
+            {chartTab === "dept" ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={metrics.departmentStats}
+                  margin={{ top: 10, right: 12, left: -16, bottom: 8 }}
+                  barGap={4}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#E2E8F0"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="shortName"
+                    tick={{ fontSize: 11, fill: "#475569" }}
+                    axisLine={{ stroke: "#CBD5E1" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 11, fill: "#64748B" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "#F1F5F9" }}
+                    contentStyle={{
+                      borderRadius: "8px",
+                      border: "1px solid #E2E8F0",
+                      boxShadow: "0 4px 12px rgba(15,23,42,0.08)",
+                      fontSize: "12px",
+                    }}
+                    formatter={(value: unknown, name: unknown) => [
+                      `${value}%`,
+                      name === "readinessPct" ? "Aktual" : "Target Jadwal",
+                    ]}
+                  />
+                  <ReferenceLine
+                    y={metrics.expectedPacePct}
+                    stroke="#94A3B8"
+                    strokeDasharray="4 4"
+                  />
+                  <Bar
+                    dataKey="expectedPct"
+                    fill="#E2E8F0"
+                    radius={[4, 4, 0, 0]}
+                    barSize={18}
+                  />
+                  <Bar
+                    dataKey="readinessPct"
+                    radius={[4, 4, 0, 0]}
+                    barSize={22}
+                    onClick={(_data, index) => {
+                      const dept = metrics.departmentStats[index]?.department;
+                      if (dept) {
+                        onSelectDepartment(dept);
+                      }
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {metrics.departmentStats.map((entry) => {
+                      const isFocused =
+                        activeScope === "ALL" || activeScope === entry.department;
+                      const gap = entry.readinessPct - entry.expectedPct;
+                      const fill = !isFocused
+                        ? "#CBD5E1"
+                        : gap < -projectConfig.behindTolerancePct
+                        ? "#DC2626"
+                        : gap < -5
+                        ? "#D97706"
+                        : "#2563EB";
+                      return <Cell key={entry.department} fill={fill} />;
+                    })}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={metrics.readinessTrend}
+                  margin={{ top: 10, right: 12, left: -16, bottom: 8 }}
+                >
+                  <defs>
+                    <linearGradient id="actualGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563EB" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="#2563EB" stopOpacity={0.01} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#E2E8F0"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fontSize: 11, fill: "#475569" }}
+                    axisLine={{ stroke: "#CBD5E1" }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 11, fill: "#64748B" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "8px",
+                      border: "1px solid #E2E8F0",
+                      fontSize: "12px",
+                    }}
+                    formatter={(value: unknown, name: unknown) => [
+                      value === null ? "Belum terlewati" : `${value}%`,
+                      name === "actual" ? "Kesiapan Aktual" : "Kurva Target",
+                    ]}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="target"
+                    stroke="#94A3B8"
+                    strokeDasharray="4 4"
+                    fill="transparent"
+                    strokeWidth={2}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="actual"
+                    stroke="#2563EB"
+                    fill="url(#actualGrad)"
+                    strokeWidth={2.5}
+                    connectNulls={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+          <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            Distribusi Status
+          </h2>
+
+          <div className="h-56 w-full mt-2 relative">
+            {metrics.statusDistribution.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center border border-dashed border-slate-200 rounded-lg bg-slate-50/50 px-4">
+                <span className="text-2xl font-bold font-mono text-slate-400 tabular-nums">
+                  0
+                </span>
+                <p className="text-xs font-medium text-slate-600 mt-1">
+                  Belum ada data rencana kerja
+                </p>
+              </div>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={metrics.statusDistribution}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={56}
+                      outerRadius={84}
+                      paddingAngle={2}
+                    >
+                      {metrics.statusDistribution.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: "8px",
+                        border: "1px solid #E2E8F0",
+                        fontSize: "12px",
+                      }}
+                      formatter={(value: unknown) => [`${value} item`, "Jumlah"]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-2xl font-bold font-mono text-slate-900 tabular-nums">
+                    {metrics.totalTasks}
+                  </span>
+                  <span className="text-xs text-slate-500">Total</span>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 pt-3 border-t border-slate-100 mt-auto">
+            {metrics.statusDistribution.map((item) => (
+              <div
+                key={item.name}
+                className="flex items-center justify-between text-xs"
+              >
+                <span className="inline-flex items-center gap-2 text-slate-700">
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span>{item.name}</span>
+                </span>
+                <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                  {item.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            Prioritas Kritis ({projectConfig.criticalWindowDays} Hari Ke Depan)
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateView("ai")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors whitespace-nowrap shrink-0"
+            >
+              <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Evaluasi Pengingat</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView("tracker")}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <span>Daftar Lengkap</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {metrics.criticalThisWeek.length === 0 ? (
+          <div className="py-8 flex flex-col items-center justify-center text-center border border-dashed border-slate-200 rounded-lg bg-slate-50/50">
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 mb-2" />
+            <p className="text-xs font-medium text-slate-700">
+              Tidak ada rencana kerja kritis dalam {projectConfig.criticalWindowDays} hari ke depan.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {metrics.criticalThisWeek.map((task) => {
+              const flag = getEffectiveTaskFlag(
+                task,
+                simulatedDate,
+                projectConfig
+              );
+              const daysLeft = diffDays(simulatedDate, task.deadline);
+              return (
+                <div
+                  key={task.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className="font-semibold text-slate-700">
+                        {task.department}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{task.phase}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>PIC: {task.pic}</span>
+                      <span aria-hidden="true">·</span>
+                      <PriorityText priority={task.priority} />
+                    </div>
+                    <p className="text-sm font-medium text-slate-900 truncate">
+                      {task.title}
+                    </p>
+                    {task.blockerNote && (
+                      <p className="text-xs text-red-700 truncate">
+                        Kendala: {task.blockerNote}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                        {task.progress}%
+                      </div>
+                      <div className="text-xs text-slate-500 font-mono tabular-nums">
+                        {daysLeft < 0
+                          ? `Lewat ${Math.abs(daysLeft)}h`
+                          : daysLeft === 0
+                          ? "Hari ini"
+                          : `H-${daysLeft}`}
+                      </div>
+                    </div>
+                    <div className="hidden md:block">
+                      <StatusIndicator status={task.status} />
+                    </div>
+                    {flag && (
+                      <span
+                        className={`text-xs font-medium px-2 py-1 rounded border whitespace-nowrap ${
+                          flag.tone === "red"
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-amber-50 text-amber-700 border-amber-200"
+                        }`}
+                      >
+                        {flag.label}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenUpdateModal(task)}
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Perbarui
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
