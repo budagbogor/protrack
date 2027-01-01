@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { getNeonPool } from "./neonRoutes";
+import { getNeonPool } from "./neonRoutes.js";
 
 export type EmailTriggerMode = "manual" | "batch" | "autopilot" | "test";
 export type EmailDeliveryStatus = "sent" | "failed" | "skipped";

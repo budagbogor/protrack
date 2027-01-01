@@ -1,15 +1,15 @@
 import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
-import { createNeonRouter } from "./neonRoutes";
+import { createNeonRouter } from "./neonRoutes.js";
 import {
   buildProjectIntelligence,
   recordAgentReminderSent,
-} from "./agentIntelligence";
+} from "./agentIntelligence.js";
 import {
   formatEnhancedTaskLine,
   runAutopilotCycle,
   type EnhancedCommentPayload,
-} from "./autopilotAgent";
+} from "./autopilotAgent.js";
 import {
   buildProfessionalEmailHtml,
   computeEmailFingerprint,
@@ -19,7 +19,7 @@ import {
   isValidEmail,
   recordEmailDispatchLog,
   sendResendEmail,
-} from "./emailService";
+} from "./emailService.js";
 import {
   computeWhatsappFingerprint,
   fetchFonnteGroups,
@@ -30,7 +30,7 @@ import {
   normalizeWhatsappTarget,
   recordWhatsappDispatchLog,
   sendFonnteMessage,
-} from "./whatsappService";
+} from "./whatsappService.js";
 import {
   clearAiVaultAsync,
   fetchProviderModels,
@@ -43,7 +43,7 @@ import {
   testProviderConnection,
   VALID_PROVIDERS,
   type AiProviderId,
-} from "./aiProvider";
+} from "./aiProvider.js";
 
 const MAX_TASKS_IN_PROMPT = 200;
 const MAX_QUESTION_LENGTH = 2000;

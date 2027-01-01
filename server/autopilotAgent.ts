@@ -1,10 +1,10 @@
 import crypto from "crypto";
-import { generateAiCompletion, getAiConfigStatus } from "./aiProvider";
+import { generateAiCompletion, getAiConfigStatus } from "./aiProvider.js";
 import {
   buildProjectIntelligence,
   recordAgentReminderSent,
   type ProjectIntelligenceReport,
-} from "./agentIntelligence";
+} from "./agentIntelligence.js";
 import {
   buildProfessionalEmailHtml,
   computeEmailFingerprint,
@@ -14,8 +14,8 @@ import {
   isValidEmail,
   recordEmailDispatchLog,
   sendResendEmail,
-} from "./emailService";
-import { getNeonPool } from "./neonRoutes";
+} from "./emailService.js";
+import { getNeonPool } from "./neonRoutes.js";
 import {
   computeWhatsappFingerprint,
   formatWhatsappReminderMessage,
@@ -25,7 +25,7 @@ import {
   normalizeWhatsappTarget,
   recordWhatsappDispatchLog,
   sendFonnteMessage,
-} from "./whatsappService";
+} from "./whatsappService.js";
 
 export interface EnhancedCommentPayload {
   authorName: string;

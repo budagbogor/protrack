@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
-import { getNeonPool } from "./neonRoutes";
+import { getNeonPool } from "./neonRoutes.js";
 
 export type AiProviderId =
   | "gemini"

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { getNeonPool } from "./neonRoutes";
+import { getNeonPool } from "./neonRoutes.js";
 
 export type WhatsappTriggerMode = "manual" | "batch" | "autopilot" | "test";
 export type WhatsappDeliveryStatus = "sent" | "failed" | "skipped";

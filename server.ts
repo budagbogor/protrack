@@ -4,11 +4,11 @@ dotenv.config();
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
-import { getAiConfigStatus, hydrateAiVaultFromDb } from "./server/aiProvider";
-import { runAutopilotCycle } from "./server/autopilotAgent";
-import { createApiApp } from "./server/createApp";
-import { getEmailConfigStatus } from "./server/emailService";
-import { getWhatsappConfigStatus } from "./server/whatsappService";
+import { getAiConfigStatus, hydrateAiVaultFromDb } from "./server/aiProvider.js";
+import { runAutopilotCycle } from "./server/autopilotAgent.js";
+import { createApiApp } from "./server/createApp.js";
+import { getEmailConfigStatus } from "./server/emailService.js";
+import { getWhatsappConfigStatus } from "./server/whatsappService.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

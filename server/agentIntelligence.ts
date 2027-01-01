@@ -1,4 +1,4 @@
-import { getNeonPool } from "./neonRoutes";
+import { getNeonPool } from "./neonRoutes.js";
 
 export interface IntelligenceTaskInput {
   id: string;
