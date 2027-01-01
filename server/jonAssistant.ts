@@ -18,6 +18,7 @@ interface RawKpi {
   metricUnit?: string;
   targetValue?: number;
   currentValue?: number;
+  weight?: number;
 }
 
 interface RawMember {
@@ -365,7 +366,8 @@ export async function buildJonDatabaseContext(options: {
             const target = Number(k.targetValue) || 0;
             const current = Number(k.currentValue) || 0;
             const pct = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
-            return `- [${cleanStr(k.scope, 60) || "SHARED"}] ${cleanStr(k.title, 120)}: ${current}/${target} ${cleanStr(k.metricUnit, 20)} (${pct}%)`;
+            const weightTag = Number(k.weight) > 0 ? ` | Bobot: ${Number(k.weight)}%` : "";
+            return `- [${cleanStr(k.scope, 60) || "SHARED"}] ${cleanStr(k.title, 120)}: ${current}/${target} ${cleanStr(k.metricUnit, 20)} (${pct}%)${weightTag}`;
           });
 
     const loadByPic = new Map<string, number>();

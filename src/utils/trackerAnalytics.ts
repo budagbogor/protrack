@@ -859,7 +859,36 @@ export interface KpiOverview {
   departmentKpis: ProjectKpi[];
   sharedAvgPct: number;
   departmentAvgPct: number;
+  sharedTotalWeight: number;
+  departmentTotalWeight: number;
   linkedTaskCountByKpi: Record<string, number>;
+}
+
+function computeKpiGroupScore(items: ProjectKpi[]): {
+  avgPct: number;
+  totalWeight: number;
+} {
+  if (items.length === 0) return { avgPct: 0, totalWeight: 0 };
+  const rawTotalWeight = items.reduce(
+    (sum, k) => sum + (Number(k.weight) > 0 ? Number(k.weight) : 0),
+    0
+  );
+  const totalWeight = Math.round(rawTotalWeight * 100) / 100;
+  if (totalWeight <= 0) {
+    const avgPct = Math.round(
+      items.reduce((sum, k) => sum + computeKpiProgressPct(k), 0) / items.length
+    );
+    return { avgPct, totalWeight: 0 };
+  }
+  const weightedSum = items.reduce(
+    (sum, k) =>
+      sum + computeKpiProgressPct(k) * (Number(k.weight) > 0 ? Number(k.weight) : 0),
+    0
+  );
+  return {
+    avgPct: Math.round(weightedSum / totalWeight),
+    totalWeight,
+  };
 }
 
 export function computeKpiOverview(
@@ -868,20 +897,8 @@ export function computeKpiOverview(
 ): KpiOverview {
   const sharedKpis = kpis.filter((k) => k.scope === "SHARED");
   const departmentKpis = kpis.filter((k) => k.scope !== "SHARED");
-  const sharedAvgPct =
-    sharedKpis.length === 0
-      ? 0
-      : Math.round(
-          sharedKpis.reduce((sum, k) => sum + computeKpiProgressPct(k), 0) /
-            sharedKpis.length
-        );
-  const departmentAvgPct =
-    departmentKpis.length === 0
-      ? 0
-      : Math.round(
-          departmentKpis.reduce((sum, k) => sum + computeKpiProgressPct(k), 0) /
-            departmentKpis.length
-        );
+  const sharedScore = computeKpiGroupScore(sharedKpis);
+  const deptScore = computeKpiGroupScore(departmentKpis);
   const linkedTaskCountByKpi: Record<string, number> = {};
   for (const t of tasks) {
     if (t.kpiId) {
@@ -891,8 +908,10 @@ export function computeKpiOverview(
   return {
     sharedKpis,
     departmentKpis,
-    sharedAvgPct,
-    departmentAvgPct,
+    sharedAvgPct: sharedScore.avgPct,
+    departmentAvgPct: deptScore.avgPct,
+    sharedTotalWeight: sharedScore.totalWeight,
+    departmentTotalWeight: deptScore.totalWeight,
     linkedTaskCountByKpi,
   };
 }

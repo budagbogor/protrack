@@ -20,6 +20,7 @@ interface KpiEditDraft {
   currentValue: number;
   targetValue: number;
   metricUnit: string;
+  weight: string;
 }
 
 const KPI_UNIT_SUGGESTIONS = [
@@ -34,6 +35,27 @@ const KPI_UNIT_SUGGESTIONS = [
   "orang",
   "hari",
 ];
+
+function formatKpiNumber(value: number): string {
+  const safe = Number(value);
+  if (!Number.isFinite(safe)) return "0";
+  return safe.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+}
+
+function formatWeightedContribution(pct: number, weight?: number): string | null {
+  const w = Number(weight);
+  if (!Number.isFinite(w) || w <= 0) return null;
+  const contrib = (pct * w) / 100;
+  return contrib.toFixed(1).replace(/\.0$/, "");
+}
+
+function parseOptionalWeight(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return Math.round(Math.min(100, num) * 100) / 100;
+}
 
 function getPctColorClasses(pct: number): { bar: string; badge: string } {
   if (pct >= 90) {
@@ -82,6 +104,7 @@ export function KpiAlignmentPanel({
   const [newTarget, setNewTarget] = useState<number>(100);
   const [newCurrent, setNewCurrent] = useState<number>(0);
   const [newUnit, setNewUnit] = useState("%");
+  const [newWeight, setNewWeight] = useState<string>("");
   const [justAddedHint, setJustAddedHint] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -92,6 +115,7 @@ export function KpiAlignmentPanel({
     currentValue: 0,
     targetValue: 100,
     metricUnit: "%",
+    weight: "",
   });
 
   const overview = useMemo(() => computeKpiOverview(kpis, tasks), [kpis, tasks]);
@@ -110,6 +134,12 @@ export function KpiAlignmentPanel({
   );
 
   const newPreviewColors = getPctColorClasses(newPreviewPct);
+  const newParsedWeight = parseOptionalWeight(newWeight);
+  const newPreviewContrib = formatWeightedContribution(newPreviewPct, newParsedWeight);
+  const sharedRemainingWeight = Math.max(
+    0,
+    Math.round((100 - overview.sharedTotalWeight) * 100) / 100
+  );
 
   const canEditKpi = (kpi: ProjectKpi) => {
     if (canManageSharedKpi) return true;
@@ -131,6 +161,7 @@ export function KpiAlignmentPanel({
   const addKpiEntry = (keepOpen: boolean) => {
     if (!onSaveKpis || !newTitle.trim()) return;
     const scope = canManageSharedKpi ? newScope : editableDepartment || "SHARED";
+    const parsedWeight = parseOptionalWeight(newWeight);
     const entry: ProjectKpi = {
       id: `kpi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: newTitle.trim(),
@@ -138,12 +169,14 @@ export function KpiAlignmentPanel({
       metricUnit: newUnit.trim() || "%",
       targetValue: Math.max(1, Number(newTarget) || 100),
       currentValue: Math.max(0, Number(newCurrent) || 0),
+      ...(parsedWeight ? { weight: parsedWeight } : {}),
     };
     onSaveKpis([...kpis, entry]);
     setNewTitle("");
     setNewTarget(100);
     setNewCurrent(0);
     setNewUnit("%");
+    setNewWeight("");
     if (keepOpen) {
       setJustAddedHint(
         `KPI "${entry.title}" berhasil ditambahkan — silakan tambah KPI berikutnya.`
@@ -168,6 +201,7 @@ export function KpiAlignmentPanel({
       currentValue: kpi.currentValue,
       targetValue: kpi.targetValue,
       metricUnit: kpi.metricUnit,
+      weight: kpi.weight && kpi.weight > 0 ? String(kpi.weight) : "",
     });
   };
 
@@ -178,6 +212,7 @@ export function KpiAlignmentPanel({
     const safeTarget = Math.max(1, Number(editDraft.targetValue) || 1);
     const safeUnit = editDraft.metricUnit.trim() || "%";
     const safeScope = canManageSharedKpi ? editDraft.scope : kpi.scope;
+    const safeWeight = parseOptionalWeight(editDraft.weight);
     onSaveKpis(
       kpis.map((item) =>
         item.id === kpi.id
@@ -188,6 +223,7 @@ export function KpiAlignmentPanel({
               currentValue: safeCurrent,
               targetValue: safeTarget,
               metricUnit: safeUnit,
+              weight: safeWeight,
             }
           : item
       )
@@ -212,6 +248,8 @@ export function KpiAlignmentPanel({
         })
       : pct;
     const displayPct = isEditing ? editPreviewPct : pct;
+    const displayWeight = isEditing ? parseOptionalWeight(editDraft.weight) : kpi.weight;
+    const weightedContrib = formatWeightedContribution(displayPct, displayWeight);
     const linkedCount = overview.linkedTaskCountByKpi[kpi.id] || 0;
     const editable = canEditKpi(kpi);
     const { bar: barColor, badge: badgeColor } = getPctColorClasses(displayPct);
@@ -236,6 +274,11 @@ export function KpiAlignmentPanel({
               ) : (
                 <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 rounded">
                   {kpi.scope}
+                </span>
+              )}
+              {displayWeight && displayWeight > 0 && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                  Bobot {displayWeight}%
                 </span>
               )}
               {linkedCount > 0 && (
@@ -360,6 +403,24 @@ export function KpiAlignmentPanel({
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Bobot (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="any"
+                  value={editDraft.weight}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, weight: e.target.value }))
+                  }
+                  placeholder="cth: 50"
+                  aria-label="Bobot KPI persen"
+                  className="w-20 h-7 px-2 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                   Satuan
                 </label>
                 <input
@@ -378,6 +439,7 @@ export function KpiAlignmentPanel({
                 className={`inline-flex items-center h-7 px-2 rounded-md border text-[11px] font-mono font-bold tabular-nums ${badgeColor}`}
               >
                 → {editPreviewPct}%
+                {weightedContrib ? ` (Skor ${weightedContrib}%)` : ""}
               </span>
               <div className="flex items-center gap-1 ml-auto">
                 <button
@@ -400,9 +462,19 @@ export function KpiAlignmentPanel({
             </div>
           </div>
         ) : (
-          <div className="text-[11px] font-mono text-slate-600 tabular-nums">
-            Capaian: <strong className="text-slate-900">{kpi.currentValue}</strong> /{" "}
-            {kpi.targetValue} {kpi.metricUnit}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 tabular-nums">
+            <span>
+              Capaian:{" "}
+              <strong className="text-slate-900">
+                {formatKpiNumber(kpi.currentValue)}
+              </strong>{" "}
+              / {formatKpiNumber(kpi.targetValue)} {kpi.metricUnit}
+            </span>
+            {weightedContrib && (
+              <span className="text-amber-800 font-semibold">
+                Skor berbobot: {weightedContrib}%
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -533,7 +605,7 @@ export function KpiAlignmentPanel({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <div className="sm:col-span-4">
+            <div className="sm:col-span-5">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Nama KPI / Target *
               </label>
@@ -546,11 +618,11 @@ export function KpiAlignmentPanel({
                   setNewTitle(e.target.value);
                   if (justAddedHint) setJustAddedHint(null);
                 }}
-                placeholder="Contoh: Kesiapan Go-Live / Akuisisi Leads"
+                placeholder="Contoh: Peningkatan Unit Entry / Sales"
                 className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
               />
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-3">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Cakupan
               </label>
@@ -575,28 +647,24 @@ export function KpiAlignmentPanel({
             </div>
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Aktual
+                Bobot (%)
               </label>
               <input
                 type="number"
                 min={0}
+                max={100}
                 step="any"
-                value={newCurrent}
-                onChange={(e) => setNewCurrent(Number(e.target.value))}
-                className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Target
-              </label>
-              <input
-                type="number"
-                min={1}
-                step="any"
-                required
-                value={newTarget}
-                onChange={(e) => setNewTarget(Number(e.target.value))}
+                value={newWeight}
+                onChange={(e) => setNewWeight(e.target.value)}
+                placeholder={
+                  (canManageSharedKpi ? newScope : editableDepartment || "SHARED") ===
+                    "SHARED" &&
+                  overview.sharedTotalWeight > 0 &&
+                  overview.sharedTotalWeight < 100
+                    ? `Sisa ${sharedRemainingWeight}%`
+                    : "cth: 50"
+                }
+                aria-label="Bobot KPI persen"
                 className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
               />
             </div>
@@ -614,63 +682,104 @@ export function KpiAlignmentPanel({
                 className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
               />
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Aktual
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={newCurrent}
+                onChange={(e) => setNewCurrent(Number(e.target.value))}
+                className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Target
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                required
+                value={newTarget}
+                onChange={(e) => setNewTarget(Number(e.target.value))}
+                className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-6 flex items-center h-9">
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono font-semibold tabular-nums ${newPreviewColors.badge}`}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono font-semibold tabular-nums max-w-full ${newPreviewColors.badge}`}
               >
-                <span className="w-14 h-1.5 bg-white/80 rounded-full overflow-hidden border border-black/5">
+                <span className="w-12 h-1.5 bg-white/80 rounded-full overflow-hidden border border-black/5 shrink-0">
                   <span
                     style={{ width: `${newPreviewPct}%` }}
                     className={`block h-full ${newPreviewColors.bar} transition-all duration-200`}
                   />
                 </span>
-                <span>
-                  Preview otomatis: {Math.max(0, Number(newCurrent) || 0)} /{" "}
-                  {Math.max(1, Number(newTarget) || 1)} {newUnit.trim() || "%"} →{" "}
-                  {newPreviewPct}%
+                <span className="truncate">
+                  Capaian: {formatKpiNumber(Math.max(0, Number(newCurrent) || 0))} /{" "}
+                  {formatKpiNumber(Math.max(1, Number(newTarget) || 1))}{" "}
+                  {newUnit.trim() || "%"} = {newPreviewPct}%
+                  {newPreviewContrib ? ` · Skor berbobot: ${newPreviewContrib}%` : ""}
                 </span>
               </span>
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAddForm(false);
-                  setJustAddedHint(null);
-                }}
-                className="px-3 h-8 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={!newTitle.trim()}
-                onClick={() => addKpiEntry(false)}
-                className="px-3 h-8 text-xs font-semibold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                Simpan &amp; Tutup
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 px-3.5 h-8 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Simpan &amp; Tambah Lagi</span>
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddForm(false);
+                setJustAddedHint(null);
+              }}
+              className="px-3 h-8 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={!newTitle.trim()}
+              onClick={() => addKpiEntry(false)}
+              className="px-3 h-8 text-xs font-semibold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 rounded-lg cursor-pointer disabled:opacity-50"
+            >
+              Simpan &amp; Tutup
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 px-3.5 h-8 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Simpan &amp; Tambah Lagi</span>
+            </button>
           </div>
         </form>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-6 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              KPI Bersama ({overview.sharedKpis.length})
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                KPI Bersama ({overview.sharedKpis.length})
+              </div>
+              {overview.sharedTotalWeight > 0 && (
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded-full border tabular-nums ${
+                    Math.abs(overview.sharedTotalWeight - 100) < 0.01
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
+                  }`}
+                >
+                  {Math.abs(overview.sharedTotalWeight - 100) < 0.01
+                    ? "Total Bobot: 100%"
+                    : `Total Bobot: ${overview.sharedTotalWeight}% (ideal 100%)`}
+                </span>
+              )}
             </div>
             {canManageSharedKpi && onSaveKpis && (
               <button
@@ -705,9 +814,16 @@ export function KpiAlignmentPanel({
         </div>
 
         <div className="xl:col-span-6 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              KPI per Divisi ({overview.departmentKpis.length})
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                KPI per Divisi ({overview.departmentKpis.length})
+              </div>
+              {overview.departmentTotalWeight > 0 && (
+                <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded-full border bg-teal-50 text-teal-700 border-teal-200 tabular-nums">
+                  Total Bobot: {overview.departmentTotalWeight}%
+                </span>
+              )}
             </div>
             {canAddAnyKpi && onSaveKpis && (
               <button

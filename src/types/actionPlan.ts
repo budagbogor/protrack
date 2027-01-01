@@ -109,6 +109,7 @@ export interface ProjectKpi {
   metricUnit: string;
   targetValue: number;
   currentValue: number;
+  weight?: number;
   ownerName?: string;
   notes?: string;
 }

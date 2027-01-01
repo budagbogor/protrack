@@ -342,4 +342,21 @@ describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
     assert.equal(overview.linkedTaskCountByKpi["shared-2"], 2);
     assert.equal(overview.linkedTaskCountByKpi["shared-3"], 1);
   });
+
+  it("computes weighted KPI average when KPI weights (%) are provided", () => {
+    const weightedKpis = [
+      { id: "w-1", title: "Peningkatan Unit Entry", scope: "SHARED" as const, metricUnit: "unit", targetValue: 2000000, currentValue: 1000000, weight: 60 },
+      { id: "w-2", title: "Peningkatan Sales", scope: "SHARED" as const, metricUnit: "Rp", targetValue: 2000000000, currentValue: 2000000000, weight: 40 },
+      { id: "wd-1", title: "KPI Divisi A", scope: "Operation", metricUnit: "%", targetValue: 100, currentValue: 50, weight: 30 },
+      { id: "wd-2", title: "KPI Divisi B", scope: "Marketing", metricUnit: "%", targetValue: 100, currentValue: 100, weight: 70 },
+    ];
+
+    const overview = computeKpiOverview(weightedKpis, []);
+    // Shared: (50 * 60 + 100 * 40) / 100 = 70 (unweighted would be 75)
+    assert.equal(overview.sharedTotalWeight, 100);
+    assert.equal(overview.sharedAvgPct, 70);
+    // Department: (50 * 30 + 100 * 70) / 100 = 85
+    assert.equal(overview.departmentTotalWeight, 100);
+    assert.equal(overview.departmentAvgPct, 85);
+  });
 });
