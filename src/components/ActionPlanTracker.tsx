@@ -47,6 +47,7 @@ interface ActionPlanTrackerProps {
   onQuickProgressChange: (taskId: string, progress: number) => void;
   onDeleteTask: (taskId: string) => void;
   onLockBaseline?: () => void;
+  canManageTasks?: boolean;
   onSwitchToTimeline: () => void;
 }
 
@@ -64,6 +65,7 @@ export function ActionPlanTracker({
   onQuickProgressChange,
   onDeleteTask,
   onLockBaseline,
+  canManageTasks = true,
   onSwitchToTimeline,
 }: ActionPlanTrackerProps) {
   const [search, setSearch] = useState("");
@@ -188,7 +190,7 @@ export function ActionPlanTracker({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {onLockBaseline && tasks.length > 0 && (
+            {canManageTasks && onLockBaseline && tasks.length > 0 && (
               <button
                 type="button"
                 onClick={onLockBaseline}
@@ -558,45 +560,49 @@ export function ActionPlanTracker({
                                 </span>
                               )}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onOpenEditModal(task)}
-                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors"
-                              title="Ubah Detail"
-                              aria-label={`Ubah ${task.title}`}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            {confirmDeleteId === task.id ? (
-                              <div className="inline-flex items-center gap-1">
+                            {canManageTasks && (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    onDeleteTask(task.id);
-                                    setConfirmDeleteId(null);
-                                  }}
-                                  className="px-2 py-1 text-[11px] font-medium text-white bg-red-600 rounded hover:bg-red-700"
+                                  onClick={() => onOpenEditModal(task)}
+                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors"
+                                  title="Ubah Detail"
+                                  aria-label={`Ubah ${task.title}`}
                                 >
-                                  Hapus
+                                  <Edit3 className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-1.5 py-1 text-[11px] text-slate-600 hover:text-slate-900"
-                                >
-                                  Batal
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(task.id)}
-                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                                title="Hapus"
-                                aria-label={`Hapus ${task.title}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                                {confirmDeleteId === task.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onDeleteTask(task.id);
+                                        setConfirmDeleteId(null);
+                                      }}
+                                      className="px-2 py-1 text-[11px] font-medium text-white bg-red-600 rounded hover:bg-red-700"
+                                    >
+                                      Hapus
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-1.5 py-1 text-[11px] text-slate-600 hover:text-slate-900"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(task.id)}
+                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                    title="Hapus"
+                                    aria-label={`Hapus ${task.title}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         ) : (

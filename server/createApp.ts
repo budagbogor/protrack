@@ -52,6 +52,58 @@ import {
   saveEmailVaultConfigAsync,
   saveWhatsappVaultConfigAsync,
 } from "./messagingVault.js";
+import {
+  authenticateUser,
+  bootstrapSuperAdmin,
+  buildSessionCookieHeader,
+  changeOwnPassword,
+  countAppUsers,
+  createAppUser,
+  deleteAppUser,
+  listAppUsers,
+  resolveRequestUser,
+  updateAppUser,
+  VALID_ROLES,
+  type AppUserRole,
+  type PublicAppUser,
+} from "./authService.js";
+
+interface AuthedRequest extends Request {
+  appUser?: PublicAppUser;
+}
+
+function getErrStatus(err: unknown, fallback = 400): number {
+  const s = (err as { status?: number })?.status;
+  return typeof s === "number" ? s : fallback;
+}
+
+async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  const user = await resolveRequestUser(req);
+  if (!user) {
+    res.status(401).json({ error: "Sesi login tidak valid atau sudah berakhir. Silakan login kembali." });
+    return;
+  }
+  req.appUser = user;
+  next();
+}
+
+function requireRoles(allowed: AppUserRole[]) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
+    const user = req.appUser || (await resolveRequestUser(req));
+    if (!user) {
+      res.status(401).json({ error: "Silakan login terlebih dahulu." });
+      return;
+    }
+    req.appUser = user;
+    if (!allowed.includes(user.role)) {
+      res.status(403).json({
+        error: "Akses ditolak. Peran akun Anda tidak memiliki izin untuk tindakan ini.",
+      });
+      return;
+    }
+    next();
+  };
+}
 
 const MAX_TASKS_IN_PROMPT = 200;
 const MAX_QUESTION_LENGTH = 2000;
@@ -300,6 +352,236 @@ export function createApiApp(): express.Express {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // --------------------------------------------------------------------------
+  // Authentication & 3-Role RBAC routes (Super Admin, Admin, Member)
+  // --------------------------------------------------------------------------
+  app.get("/api/auth/session", async (req: AuthedRequest, res) => {
+    try {
+      const [totalUsers, user] = await Promise.all([
+        countAppUsers().catch(() => -1),
+        resolveRequestUser(req),
+      ]);
+      res.json({
+        authenticated: Boolean(user),
+        needsBootstrap: totalUsers === 0,
+        user: user || null,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Gagal memeriksa sesi login.",
+      });
+    }
+  });
+
+  app.post("/api/auth/bootstrap", aiRateLimiter, async (req, res) => {
+    try {
+      const name = sanitizeText(req.body?.name || "", 120);
+      const email = sanitizeText(req.body?.email || "", 254);
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const { user, token } = await bootstrapSuperAdmin({ name, email, password });
+      res.setHeader("Set-Cookie", buildSessionCookieHeader(token, req));
+      res.status(201).json({ ok: true, user });
+    } catch (err) {
+      res.status(getErrStatus(err, 400)).json({
+        error: err instanceof Error ? err.message : "Gagal membuat akun Super Admin.",
+      });
+    }
+  });
+
+  app.post("/api/auth/login", aiRateLimiter, async (req, res) => {
+    try {
+      const email = sanitizeText(req.body?.email || "", 254);
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const result = await authenticateUser(email, password);
+      if (!result) {
+        res.status(401).json({ error: "Email atau password salah, atau akun tidak aktif." });
+        return;
+      }
+      res.setHeader("Set-Cookie", buildSessionCookieHeader(result.token, req));
+      res.json({ ok: true, user: result.user });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Gagal memproses login.",
+      });
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    res.setHeader("Set-Cookie", buildSessionCookieHeader(null, req));
+    res.json({ ok: true });
+  });
+
+  app.post("/api/auth/change-password", requireAuth, async (req: AuthedRequest, res) => {
+    try {
+      const currentPassword =
+        typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+      const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+      const { user, token } = await changeOwnPassword(
+        req.appUser!.id,
+        currentPassword,
+        newPassword
+      );
+      res.setHeader("Set-Cookie", buildSessionCookieHeader(token, req));
+      res.json({ ok: true, user });
+    } catch (err) {
+      res.status(getErrStatus(err, 400)).json({
+        error: err instanceof Error ? err.message : "Gagal mengganti password.",
+      });
+    }
+  });
+
+  app.get(
+    "/api/auth/users",
+    requireRoles(["super_admin", "admin"]),
+    async (_req, res) => {
+      try {
+        const users = await listAppUsers();
+        res.json({ users });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : "Gagal memuat daftar pengguna.",
+        });
+      }
+    }
+  );
+
+  app.post(
+    "/api/auth/users",
+    requireRoles(["super_admin", "admin"]),
+    async (req: AuthedRequest, res) => {
+      try {
+        const rawRole = String(req.body?.role || "member") as AppUserRole;
+        const role: AppUserRole = VALID_ROLES.has(rawRole) ? rawRole : "member";
+        const name = sanitizeText(req.body?.name || "", 120);
+        const email = sanitizeText(req.body?.email || "", 254);
+        const department = sanitizeText(req.body?.department || "", 80);
+        const phone = sanitizeText(req.body?.phone || "", 40);
+        const password = typeof req.body?.password === "string" ? req.body.password : "";
+        const sendEmailInvite = Boolean(req.body?.sendEmailInvite);
+
+        const user = await createAppUser(req.appUser!, {
+          name,
+          email,
+          role,
+          department,
+          phone,
+          password,
+        });
+
+        let emailSent = false;
+        let emailError: string | null = null;
+        if (sendEmailInvite && getEmailConfigStatus().configured && isValidEmail(email)) {
+          const appUrl = (process.env.APP_URL || "").trim();
+          const roleText =
+            role === "super_admin" ? "Super Admin" : role === "admin" ? "Admin" : "Member Proyek";
+          const bodyText = [
+            `Halo ${name},`,
+            "",
+            `Akun login LaunchTrack Anda telah dibuat oleh ${req.appUser!.name}.`,
+            `Peran: ${roleText}`,
+            `Email Login: ${email}`,
+            `Password Sementara: ${password}`,
+            appUrl && appUrl !== "MY_APP_URL" ? `Alamat Aplikasi: ${appUrl}` : "",
+            "",
+            "Mohon segera login dan ganti password Anda melalui menu Profil di kanan atas.",
+          ]
+            .filter(Boolean)
+            .join("\n");
+          const html = buildProfessionalEmailHtml({
+            projectTitle: "Akses Login LaunchTrack",
+            recipientName: name,
+            department,
+            urgency: "Info",
+            title: `Akun ${roleText} LaunchTrack Anda Telah Aktif`,
+            message: bodyText,
+          });
+          const sent = await sendResendEmail({
+            to: email,
+            subject: "[LaunchTrack] Informasi Akun Login Anda",
+            text: bodyText,
+            html,
+          });
+          emailSent = sent.ok;
+          emailError = sent.ok ? null : sent.error || "Gagal mengirim email undangan.";
+        }
+
+        res.status(201).json({ ok: true, user, emailSent, emailError });
+      } catch (err) {
+        res.status(getErrStatus(err, 400)).json({
+          error: err instanceof Error ? err.message : "Gagal membuat akun pengguna.",
+        });
+      }
+    }
+  );
+
+  app.patch(
+    "/api/auth/users/:id",
+    requireRoles(["super_admin", "admin"]),
+    async (req: AuthedRequest, res) => {
+      try {
+        const targetId = sanitizeText(req.params.id || "", 80);
+        const user = await updateAppUser(req.appUser!, targetId, {
+          name: typeof req.body?.name === "string" ? sanitizeText(req.body.name, 120) : undefined,
+          role:
+            typeof req.body?.role === "string" && VALID_ROLES.has(req.body.role as AppUserRole)
+              ? (req.body.role as AppUserRole)
+              : undefined,
+          department:
+            typeof req.body?.department === "string"
+              ? sanitizeText(req.body.department, 80)
+              : undefined,
+          phone: typeof req.body?.phone === "string" ? sanitizeText(req.body.phone, 40) : undefined,
+          isActive: typeof req.body?.isActive === "boolean" ? req.body.isActive : undefined,
+          resetPassword:
+            typeof req.body?.resetPassword === "string" ? req.body.resetPassword : undefined,
+        });
+        res.json({ ok: true, user });
+      } catch (err) {
+        res.status(getErrStatus(err, 400)).json({
+          error: err instanceof Error ? err.message : "Gagal memperbarui akun pengguna.",
+        });
+      }
+    }
+  );
+
+  app.delete(
+    "/api/auth/users/:id",
+    requireRoles(["super_admin"]),
+    async (req: AuthedRequest, res) => {
+      try {
+        await deleteAppUser(req.appUser!, sanitizeText(req.params.id || "", 80));
+        res.json({ ok: true });
+      } catch (err) {
+        res.status(getErrStatus(err, 400)).json({
+          error: err instanceof Error ? err.message : "Gagal menghapus akun pengguna.",
+        });
+      }
+    }
+  );
+
+  // RBAC route guards for existing API endpoints
+  app.use("/api/ai-config/models", requireRoles(["super_admin"]));
+  app.use("/api/ai-config/test", requireRoles(["super_admin"]));
+  app.use("/api/ai-config/save", requireRoles(["super_admin"]));
+  app.delete("/api/ai-config", requireRoles(["super_admin"]));
+  app.use("/api/ai-config/status", requireAuth);
+  app.use("/api/messaging-config", requireRoles(["super_admin"]));
+  app.post("/api/email/test", requireRoles(["super_admin"]));
+  app.post("/api/whatsapp/test", requireRoles(["super_admin"]));
+  app.post("/api/whatsapp/groups", requireRoles(["super_admin"]));
+  app.post("/api/email/send", requireRoles(["super_admin", "admin"]));
+  app.post("/api/email/send-batch", requireRoles(["super_admin", "admin"]));
+  app.post("/api/email/autopilot-run", requireRoles(["super_admin", "admin"]));
+  app.post("/api/whatsapp/send", requireRoles(["super_admin", "admin"]));
+  app.post("/api/whatsapp/send-batch", requireRoles(["super_admin", "admin"]));
+  app.post("/api/ai/push-webhook", requireRoles(["super_admin", "admin"]));
+  app.use("/api/ai", requireAuth);
+  app.use("/api/email/status", requireAuth);
+  app.use("/api/whatsapp/status", requireAuth);
+  app.delete("/api/neon/projects", requireRoles(["super_admin"]));
+  app.delete("/api/neon/projects/:id", requireRoles(["super_admin", "admin"]));
+  app.use("/api/neon", requireAuth);
 
   // Zero-exposure AI Provider Vault configuration routes
   app.get("/api/ai-config/status", (_req, res) => {

@@ -245,6 +245,27 @@ export type AppView =
   | "system-settings"
   | "guide";
 
+export type AppUserRole = "super_admin" | "admin" | "member";
+
+export interface AppSessionUser {
+  id: string;
+  email: string;
+  name: string;
+  role: AppUserRole;
+  department: string;
+  phone: string;
+  mustChangePassword: boolean;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export const ROLE_LABELS: Record<AppUserRole, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  member: "Member",
+};
+
 export interface ProjectWorkspace {
   id: string;
   createdAt: string;

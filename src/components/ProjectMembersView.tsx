@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
   Check,
+  KeyRound,
   Mail,
   MessageCircle,
   Pencil,
@@ -12,13 +13,16 @@ import {
   Users,
   X,
 } from "lucide-react";
-import type { ActionTask, TeamMember } from "../types/actionPlan";
+import type { ActionTask, AppSessionUser, TeamMember } from "../types/actionPlan";
+import { UserManagementPanel, type UserPrefillData } from "./UserManagementPanel";
 
 interface ProjectMembersViewProps {
   projectTitle: string;
   members: TeamMember[];
   departments: string[];
   tasks: ActionTask[];
+  currentUser?: AppSessionUser | null;
+  readOnly?: boolean;
   onAddMember: (member: Omit<TeamMember, "id">) => void;
   onUpdateMember: (member: TeamMember) => void;
   onDeleteMember: (id: string) => void;
@@ -42,11 +46,17 @@ export function ProjectMembersView({
   members,
   departments,
   tasks,
+  currentUser,
+  readOnly = false,
   onAddMember,
   onUpdateMember,
   onDeleteMember,
   onOpenUpdateModal,
 }: ProjectMembersViewProps) {
+  const [loginPrefill, setLoginPrefill] = useState<UserPrefillData | null>(null);
+  const canManageUsers =
+    !readOnly &&
+    Boolean(currentUser && (currentUser.role === "super_admin" || currentUser.role === "admin"));
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [department, setDepartment] = useState(departments[0] || "Operation");
@@ -262,7 +272,7 @@ export function ProjectMembersView({
       </section>
 
       {/* Unregistered PICs Smart Banner */}
-      {unregisteredPics.length > 0 && (
+      {!readOnly && unregisteredPics.length > 0 && (
         <section className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2.5">
           <div className="flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -295,6 +305,7 @@ export function ProjectMembersView({
       )}
 
       {/* Manual Add Member Form */}
+      {!readOnly && (
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -456,6 +467,7 @@ export function ProjectMembersView({
           </div>
         </form>
       </section>
+      )}
 
       {/* Member Directory */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -725,50 +737,72 @@ export function ProjectMembersView({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId(m.id);
-                            setEditDraft({ ...m });
-                            setEditError(null);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 cursor-pointer"
-                          title="Edit member"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Edit</span>
-                        </button>
-
-                        {confirmDeleteId === m.id ? (
-                          <div className="flex items-center gap-1">
+                        {!readOnly && (
+                          <>
+                            {canManageUsers && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLoginPrefill({
+                                    name: m.name,
+                                    email: m.email,
+                                    department: m.department,
+                                    phone: m.phone,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 cursor-pointer"
+                                title="Buatkan akun login untuk member ini"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Buat Login</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
-                                onDeleteMember(m.id);
+                                setEditingId(m.id);
+                                setEditDraft({ ...m });
+                                setEditError(null);
                                 setConfirmDeleteId(null);
                               }}
-                              className="px-2 py-1.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50 cursor-pointer"
+                              title="Edit member"
                             >
-                              Hapus
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Edit</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1.5 text-[11px] text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(m.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg border border-transparent hover:border-red-200 cursor-pointer"
-                            title="Hapus member"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+
+                            {confirmDeleteId === m.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteMember(m.id);
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="px-2 py-1.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1.5 text-[11px] text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(m.id)}
+                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg border border-transparent hover:border-red-200 cursor-pointer"
+                                title="Hapus member"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -779,6 +813,16 @@ export function ProjectMembersView({
           </div>
         )}
       </section>
+
+      {canManageUsers && currentUser && (
+        <UserManagementPanel
+          currentUser={currentUser}
+          departments={departments}
+          prefill={loginPrefill}
+          onPrefillConsumed={() => setLoginPrefill(null)}
+          title="Akun Login Member Proyek"
+        />
+      )}
     </div>
   );
 }

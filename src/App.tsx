@@ -8,8 +8,10 @@ import {
   FileText,
   FolderPlus,
   HelpCircle,
+  KeyRound,
   LayoutDashboard,
   ListTodo,
+  LogOut,
   Menu,
   Plus,
   Settings,
@@ -29,6 +31,7 @@ import {
   UpdateProgressModal,
 } from "./components/Modals";
 import type { NeonSessionUser } from "./components/NeonAuthModal";
+import { LoginScreen } from "./components/LoginScreen";
 import { NotificationDrawer } from "./components/NotificationDrawer";
 
 const AiMonitoringPanel = lazy(() =>
@@ -66,6 +69,7 @@ import {
 } from "./lib/neonRealtime";
 import {
   ActionTask,
+  AppSessionUser,
   AppView,
   DEFAULT_DEPARTMENTS,
   DEFAULT_PROJECT_CONFIG,
@@ -73,6 +77,7 @@ import {
   PmbokPhase,
   ProjectConfig,
   ProjectWorkspace,
+  ROLE_LABELS,
   RoleScope,
   TaskComment,
   TaskStatus,
@@ -214,15 +219,52 @@ export default function App() {
   const [aiProviderModalOpen, setAiProviderModalOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
   const [aiConfigStatus, setAiConfigStatus] = useState<PublicAiConfigStatus | null>(null);
-  const [activeActorName, setActiveActorName] = useState<string>("Manajemen / PMO");
+
+  // 3-Role RBAC Authentication State (Super Admin, Admin, Member)
+  const [authChecking, setAuthChecking] = useState(true);
+  const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AppSessionUser | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [changePwdOpen, setChangePwdOpen] = useState(false);
+  const [pwdCurrent, setPwdCurrent] = useState("");
+  const [pwdNew, setPwdNew] = useState("");
+  const [pwdConfirm, setPwdConfirm] = useState("");
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
+
+  const isSuperAdmin = currentUser?.role === "super_admin";
+  const isAdminOrAbove =
+    currentUser?.role === "super_admin" || currentUser?.role === "admin";
+  const activeActorName = currentUser?.name || "Manajemen / PMO";
 
   const teamMembers: TeamMember[] = activeProject.teamMembers || [];
   const notifications: TeamNotification[] = activeProject.notifications || [];
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
-  const activeActorRole =
-    teamMembers.find((m) => m.name === activeActorName)?.role || "Manajemen";
+  const activeActorRole = currentUser ? ROLE_LABELS[currentUser.role] : "Manajemen";
+
+  // Check LaunchTrack login session on mount
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/auth/session")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        setNeedsBootstrap(Boolean(data?.needsBootstrap));
+        setCurrentUser(data?.authenticated && data?.user ? (data.user as AppSessionUser) : null);
+      })
+      .catch(() => {
+        if (!cancelled) setCurrentUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
+    if (!currentUser) return;
     void fetch("/api/ai-config/status")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -231,7 +273,18 @@ export default function App() {
       .catch(() => {
         // Ignore offline check
       });
-  }, []);
+  }, [currentUser?.id]);
+
+  // Guard activeView if role loses access
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeView === "system-settings" && !isSuperAdmin) {
+      setActiveView("dashboard");
+    }
+    if (activeView === "settings" && !isAdminOrAbove) {
+      setActiveView("dashboard");
+    }
+  }, [currentUser, activeView, isSuperAdmin, isAdminOrAbove]);
 
   // Restore Neon Auth session on load / auth change
   useEffect(() => {
@@ -436,6 +489,7 @@ export default function App() {
 
   // Hydrate primary workspace data directly from Neon Postgres (neondb)
   useEffect(() => {
+    if (!currentUser) return;
     let cancelled = false;
     syncAbortRef.current?.abort();
     setDbLoaded(false);
@@ -806,9 +860,6 @@ export default function App() {
           }))
         : p.tasks,
     }));
-    if (renamed && activeActorName === oldName) {
-      setActiveActorName(updated.name);
-    }
     showToast(`Data personel "${updated.name}" diperbarui.`);
   };
 
@@ -1094,8 +1145,12 @@ export default function App() {
       badge: totalAlerts > 0 ? totalAlerts : undefined,
       badgeTone: "alert",
     },
-    { id: "settings", label: "Konfigurasi Proyek", icon: Sliders },
-    { id: "system-settings", label: "Pengaturan", icon: Settings },
+    ...(isAdminOrAbove
+      ? [{ id: "settings" as AppView, label: "Konfigurasi Proyek", icon: Sliders }]
+      : []),
+    ...(isSuperAdmin
+      ? [{ id: "system-settings" as AppView, label: "Pengaturan", icon: Settings }]
+      : []),
     { id: "guide", label: "Panduan Sistem", icon: HelpCircle },
   ];
 
@@ -1142,22 +1197,24 @@ export default function App() {
 
         {/* Project Switcher */}
         <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              setNewProjectWizardOpen(true);
-              setMobileMenuOpen(false);
-            }}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
-          >
-            <FolderPlus className="w-3.5 h-3.5 shrink-0" />
-            <span>Mulai Project Baru</span>
-          </button>
+          {isAdminOrAbove && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewProjectWizardOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+            >
+              <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Mulai Project Baru</span>
+            </button>
+          )}
 
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-slate-400">
               <span>Project Aktif</span>
-              {projects.length > 1 && confirmDeleteProjectId !== activeProjectId && (
+              {isAdminOrAbove && projects.length > 1 && confirmDeleteProjectId !== activeProjectId && (
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteProjectId(activeProjectId)}
@@ -1310,22 +1367,24 @@ export default function App() {
 
       {/* Footer Utilities */}
       <div className="px-3 py-4 border-t border-slate-200 space-y-1.5 bg-slate-50/50">
-        <button
-          type="button"
-          onClick={() => {
-            setDeptModalOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-        >
-          <span className="flex items-center gap-2">
-            <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>Kelola Divisi</span>
-          </span>
-          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-            {departments.length}
-          </span>
-        </button>
+        {isAdminOrAbove && (
+          <button
+            type="button"
+            onClick={() => {
+              setDeptModalOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span>Kelola Divisi</span>
+            </span>
+            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+              {departments.length}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1355,6 +1414,74 @@ export default function App() {
       </div>
     </div>
   );
+
+  const handleLogout = async () => {
+    setProfileMenuOpen(false);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore network error
+    }
+    setCurrentUser(null);
+    setActiveView("dashboard");
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (pwdNew.length < 6) {
+      setPwdError("Password baru minimal 6 karakter.");
+      return;
+    }
+    if (pwdNew !== pwdConfirm) {
+      setPwdError("Konfirmasi password baru tidak cocok.");
+      return;
+    }
+    setPwdBusy(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: pwdCurrent, newPassword: pwdNew }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.user) {
+        setPwdError(data?.error || "Gagal mengganti password.");
+        return;
+      }
+      setCurrentUser(data.user as AppSessionUser);
+      setChangePwdOpen(false);
+      setPwdCurrent("");
+      setPwdNew("");
+      setPwdConfirm("");
+      showToast("Password Anda berhasil diperbarui.");
+    } catch {
+      setPwdError("Tidak dapat menghubungi server.");
+    } finally {
+      setPwdBusy(false);
+    }
+  };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs font-medium text-slate-500">
+        Memeriksa sesi login...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        needsBootstrap={needsBootstrap}
+        onAuthenticated={(user) => {
+          setNeedsBootstrap(false);
+          setCurrentUser(user);
+          setActiveView("dashboard");
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -1426,28 +1553,6 @@ export default function App() {
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
-                <UserCheck
-                  className="w-3.5 h-3.5 text-blue-600 shrink-0"
-                  aria-hidden="true"
-                />
-                <select
-                  id="active-actor-select"
-                  value={activeActorName}
-                  aria-label="Personel Aktif"
-                  title="Pilih personel yang sedang memperbarui atau berkomentar"
-                  onChange={(e) => setActiveActorName(e.target.value)}
-                  className="text-xs font-semibold text-slate-900 bg-transparent focus:outline-none cursor-pointer max-w-[140px] truncate"
-                >
-                  <option value="Manajemen / PMO">Manajemen / PMO</option>
-                  {teamMembers.map((m) => (
-                    <option key={m.id} value={m.name}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <button
                 type="button"
                 onClick={() => setNotifDrawerOpen(true)}
@@ -1463,46 +1568,124 @@ export default function App() {
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveView("system-settings")}
-                title="Pengaturan Sistem (AI, Email, WhatsApp, Neon DB, Cadangan & Reset)"
-                aria-label="Pengaturan Sistem"
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === "system-settings"
-                    ? "bg-blue-50 text-blue-700 border-blue-200"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Pengaturan</span>
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    dbSyncState === "error"
-                      ? "bg-red-500"
-                      : aiConfigStatus?.configured && dbSyncState === "synced"
-                      ? "bg-emerald-500"
-                      : "bg-amber-400"
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveView("system-settings")}
+                  title="Pengaturan Sistem (AI, Email, WhatsApp, Pengguna, Neon DB, Cadangan & Reset)"
+                  aria-label="Pengaturan Sistem"
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === "system-settings"
+                      ? "bg-blue-50 text-blue-700 border-blue-200"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                   }`}
-                />
-              </button>
+                >
+                  <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Pengaturan</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      dbSyncState === "error"
+                        ? "bg-red-500"
+                        : aiConfigStatus?.configured && dbSyncState === "synced"
+                        ? "bg-emerald-500"
+                        : "bg-amber-400"
+                    }`}
+                  />
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingTask(null);
-                  setTaskFormOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4" aria-hidden="true" />
-                <span>Tambah Rencana</span>
-              </button>
+              {isAdminOrAbove && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTask(null);
+                    setTaskFormOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Tambah Rencana</span>
+                </button>
+              )}
+
+              {/* Profile Menu */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span className="text-xs font-semibold text-slate-900 max-w-[110px] truncate">
+                    {currentUser.name}
+                  </span>
+                  <span
+                    className={`hidden sm:inline text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${
+                      currentUser.role === "super_admin"
+                        ? "bg-purple-50 text-purple-700 border-purple-200"
+                        : currentUser.role === "admin"
+                        ? "bg-blue-50 text-blue-700 border-blue-200"
+                        : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {ROLE_LABELS[currentUser.role]}
+                  </span>
+                </button>
+
+                {profileMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50 text-xs">
+                    <div className="px-3 py-2 border-b border-slate-100">
+                      <div className="font-bold text-slate-900 truncate">{currentUser.name}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{currentUser.email}</div>
+                      <div className="text-[10px] font-semibold text-blue-700 mt-0.5">
+                        {ROLE_LABELS[currentUser.role]}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setPwdError(null);
+                        setChangePwdOpen(true);
+                      }}
+                      className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Ganti Password</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {currentUser.mustChangePassword && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+              <span>
+                Anda sedang menggunakan password sementara. Demi keamanan, segera perbarui password Anda.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPwdError(null);
+                  setChangePwdOpen(true);
+                }}
+                className="px-3 py-1 font-semibold bg-amber-600 text-white rounded-lg hover:bg-amber-700 cursor-pointer"
+              >
+                Ganti Password Sekarang
+              </button>
+            </div>
+          )}
           <Suspense
             fallback={
               <div className="py-16 flex items-center justify-center text-xs font-medium text-slate-500">
@@ -1550,6 +1733,7 @@ export default function App() {
                 onQuickProgressChange={handleQuickProgressChange}
                 onDeleteTask={handleDeleteTask}
                 onLockBaseline={handleLockBaseline}
+                canManageTasks={isAdminOrAbove}
                 onSwitchToTimeline={() => setTrackerMode("gantt")}
               />
             ) : (
@@ -1574,6 +1758,8 @@ export default function App() {
               members={teamMembers}
               departments={departments}
               tasks={tasks}
+              currentUser={currentUser}
+              readOnly={!isAdminOrAbove}
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onDeleteMember={handleDeleteMember}
@@ -1590,14 +1776,16 @@ export default function App() {
               projectConfig={projectConfig}
               teamMembers={teamMembers}
               aiConfigStatus={aiConfigStatus}
-              onOpenAiProviderModal={() => setAiProviderModalOpen(true)}
+              onOpenAiProviderModal={
+                isSuperAdmin ? () => setAiProviderModalOpen(true) : undefined
+              }
               onPushNotification={handlePushNotification}
-              onReassignTask={handleReassignTask}
+              onReassignTask={isAdminOrAbove ? handleReassignTask : undefined}
               onOpenUpdateModal={(task) => setUpdatingTask(task)}
             />
           )}
 
-          {activeView === "settings" && (
+          {activeView === "settings" && isAdminOrAbove && (
             <ProjectSettings
               config={projectConfig}
               departmentsCount={departments.length}
@@ -1607,8 +1795,10 @@ export default function App() {
             />
           )}
 
-          {activeView === "system-settings" && (
+          {activeView === "system-settings" && isSuperAdmin && (
             <SystemSettingsView
+              currentUser={currentUser}
+              departments={departments}
               aiConfigStatus={aiConfigStatus}
               dbSyncState={dbSyncState}
               neonUser={neonUser}
@@ -1761,6 +1951,89 @@ export default function App() {
         onMarkAllRead={handleMarkAllNotifsRead}
         onDelete={handleDeleteNotif}
       />
+
+      {changePwdOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">Ganti Password</h2>
+              <button
+                type="button"
+                onClick={() => setChangePwdOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Tutup modal password"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleChangePassword(e)} className="p-5 space-y-3">
+              {pwdError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {pwdError}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Password Saat Ini
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={pwdCurrent}
+                  onChange={(e) => setPwdCurrent(e.target.value)}
+                  className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Password Baru (min. 6 karakter)
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwdNew}
+                  onChange={(e) => setPwdNew(e.target.value)}
+                  className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Konfirmasi Password Baru
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={pwdConfirm}
+                  onChange={(e) => setPwdConfirm(e.target.value)}
+                  className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setChangePwdOpen(false)}
+                  className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwdBusy}
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {pwdBusy ? "Menyimpan..." : "Simpan Password"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

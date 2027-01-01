@@ -19,9 +19,12 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
+import type { AppSessionUser } from "../types/actionPlan";
 import type { PublicAiConfigStatus } from "./AiProviderModal";
 import type { NeonSessionUser } from "./NeonAuthModal";
+import { UserManagementPanel } from "./UserManagementPanel";
 
 interface EmailVaultStatus {
   configured: boolean;
@@ -75,6 +78,8 @@ interface WaLogItem {
 }
 
 interface SystemSettingsViewProps {
+  currentUser: AppSessionUser;
+  departments: string[];
   aiConfigStatus: PublicAiConfigStatus | null;
   dbSyncState: "loading" | "synced" | "saving" | "error";
   neonUser: NeonSessionUser | null;
@@ -91,9 +96,11 @@ interface SystemSettingsViewProps {
   onClearAllTasks: () => void;
 }
 
-type SettingsTab = "ai" | "messaging" | "neon" | "backup";
+type SettingsTab = "ai" | "messaging" | "users" | "neon" | "backup";
 
 export function SystemSettingsView({
+  currentUser,
+  departments,
   aiConfigStatus,
   dbSyncState,
   neonUser,
@@ -447,6 +454,11 @@ export function SystemSettingsView({
           ? `${emailStatus?.configured ? "Email" : ""}${emailStatus?.configured && waStatus?.configured ? "+" : ""}${waStatus?.configured ? "WA" : ""}`
           : "Belum",
       badgeOk: Boolean(emailStatus?.configured || waStatus?.configured),
+    },
+    {
+      id: "users",
+      label: "Pengguna & Akses",
+      icon: Users,
     },
     {
       id: "neon",
@@ -1088,6 +1100,11 @@ export function SystemSettingsView({
             )}
           </section>
         </div>
+      )}
+
+      {/* TAB 2.5: Pengguna & Hak Akses */}
+      {tab === "users" && (
+        <UserManagementPanel currentUser={currentUser} departments={departments} />
       )}
 
       {/* TAB 3: Neon DB & Cloud */}

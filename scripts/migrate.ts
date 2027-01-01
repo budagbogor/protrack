@@ -117,9 +117,28 @@ async function migrate() {
         payload TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+
+      CREATE TABLE IF NOT EXISTS app_users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'member',
+        department TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        must_change_password BOOLEAN NOT NULL DEFAULT true,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        token_version INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT,
+        last_login_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+
+      CREATE INDEX IF NOT EXISTS app_users_email_idx ON app_users (lower(email));
     `);
     console.log(
-      "Migration completed: projects, tasks, email_dispatch_logs, whatsapp_dispatch_logs, agent_task_snapshots & app_vault_settings tables ready (RLS disabled for Realtime compatibility)."
+      "Migration completed: projects, tasks, email_dispatch_logs, whatsapp_dispatch_logs, agent_task_snapshots, app_vault_settings & app_users tables ready (RLS disabled for Realtime compatibility)."
     );
   } finally {
     client.release();
