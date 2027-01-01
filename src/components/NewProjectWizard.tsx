@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Layers,
   ListTodo,
+  Pencil,
   Plus,
   Rocket,
   Trash2,
@@ -285,6 +286,7 @@ export function NewProjectWizard({
     )
   );
   const [actPriority, setActPriority] = useState<TaskPriority>("Tinggi");
+  const [editingTempId, setEditingTempId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -322,6 +324,7 @@ export function NewProjectWizard({
         addWorkdaysSkippingHolidays(today, 10, DEFAULT_PROJECT_CONFIG.workdays)
       );
       setActPriority("Tinggi");
+      setEditingTempId(null);
     }
   }, [isOpen, existingProjects]);
 
@@ -443,6 +446,7 @@ export function NewProjectWizard({
   };
 
   const handleApplyTemplateNow = (tpl: TemplateChoice) => {
+    setEditingTempId(null);
     setTemplateChoice(tpl);
     setDraftActivities(
       buildTemplateActivities(
@@ -455,6 +459,43 @@ export function NewProjectWizard({
     );
   };
 
+  const handleStartEditDraftActivity = (item: DraftActivity) => {
+    setEditingTempId(item.tempId);
+    setActTitle(item.title);
+    setActDesc(item.description);
+    setActDept(
+      departments.includes(item.department)
+        ? item.department
+        : departments[0] || "Operation"
+    );
+    setActPhase(item.phase);
+    setActPic(item.pic === "-" ? "" : item.pic);
+    setActStart(item.startDate);
+    setActDeadline(item.deadline);
+    setActPriority(item.priority);
+    setActDurationDays(
+      Math.max(
+        1,
+        countWorkdaysExcludingHolidays(
+          item.startDate,
+          item.deadline,
+          config.workdays
+        )
+      )
+    );
+    setErrorMsg("");
+    requestAnimationFrame(() => {
+      document.getElementById("wizard-act-title")?.focus();
+    });
+  };
+
+  const handleCancelEditDraftActivity = () => {
+    setEditingTempId(null);
+    setActTitle("");
+    setActDesc("");
+    setErrorMsg("");
+  };
+
   const handleAddDraftActivity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actTitle.trim()) {
@@ -465,14 +506,44 @@ export function NewProjectWizard({
       setErrorMsg("Tanggal mulai aktivitas tidak boleh melebihi target selesai.");
       return;
     }
+    const cleanTitle = actTitle.trim();
+    const cleanDesc =
+      actDesc.trim() ||
+      `Aktivitas pada fase ${actPhase} untuk proyek ${config.projectTitle.trim()}.`;
+    const cleanPic = actPic.trim() || config.projectLead.trim() || "-";
+
+    if (editingTempId) {
+      setDraftActivities((prev) =>
+        prev.map((a) =>
+          a.tempId === editingTempId
+            ? {
+                ...a,
+                title: cleanTitle,
+                description: cleanDesc,
+                department: actDept,
+                phase: actPhase,
+                pic: cleanPic,
+                startDate: actStart,
+                deadline: actDeadline,
+                priority: actPriority,
+              }
+            : a
+        )
+      );
+      setEditingTempId(null);
+      setActTitle("");
+      setActDesc("");
+      setErrorMsg("");
+      return;
+    }
+
     const next: DraftActivity = {
       tempId: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: actTitle.trim(),
-      description:
-        actDesc.trim() || `Aktivitas pada fase ${actPhase} untuk proyek ${config.projectTitle.trim()}.`,
+      title: cleanTitle,
+      description: cleanDesc,
       department: actDept,
       phase: actPhase,
-      pic: actPic.trim() || config.projectLead.trim() || "-",
+      pic: cleanPic,
       startDate: actStart,
       deadline: actDeadline,
       priority: actPriority,
@@ -484,6 +555,9 @@ export function NewProjectWizard({
   };
 
   const handleRemoveDraftActivity = (tempId: string) => {
+    if (editingTempId === tempId) {
+      handleCancelEditDraftActivity();
+    }
     setDraftActivities((prev) => prev.filter((a) => a.tempId !== tempId));
   };
 
@@ -991,14 +1065,37 @@ export function NewProjectWizard({
               {/* Inline quick activity creator */}
               <form
                 onSubmit={handleAddDraftActivity}
-                className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-3"
+                className={`p-4 rounded-lg border space-y-3 transition-colors ${
+                  editingTempId
+                    ? "border-blue-300 bg-blue-50/40"
+                    : "border-slate-200 bg-slate-50/70"
+                }`}
               >
+                {editingTempId && (
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-blue-200/70 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-blue-800">
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Sedang mengedit aktivitas terpilih</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCancelEditDraftActivity}
+                      className="px-2 py-0.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                   <div className="sm:col-span-6">
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    <label
+                      htmlFor="wizard-act-title"
+                      className="block text-[11px] font-medium text-slate-600 mb-1"
+                    >
                       Nama Aktivitas / Target *
                     </label>
                     <input
+                      id="wizard-act-title"
                       type="text"
                       value={actTitle}
                       onChange={(e) => setActTitle(e.target.value)}
@@ -1163,10 +1260,19 @@ export function NewProjectWizard({
                     </select>
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Tambah</span>
+                      {editingTempId ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Simpan</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tambah</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1209,7 +1315,11 @@ export function NewProjectWizard({
                   {draftActivities.map((item, idx) => (
                     <div
                       key={item.tempId}
-                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                      className={`px-4 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                        item.tempId === editingTempId
+                          ? "bg-blue-50/70"
+                          : "hover:bg-slate-50/70"
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
@@ -1230,8 +1340,8 @@ export function NewProjectWizard({
                           {item.title}
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="hidden sm:inline font-mono text-[11px] text-slate-500 tabular-nums">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="hidden sm:inline font-mono text-[11px] text-slate-500 tabular-nums mr-1">
                           {formatDateIndo(item.startDate)} – {formatDateIndo(item.deadline)}
                         </span>
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-700">
@@ -1239,8 +1349,22 @@ export function NewProjectWizard({
                         </span>
                         <button
                           type="button"
+                          onClick={() => handleStartEditDraftActivity(item)}
+                          className={`p-1 rounded transition-colors cursor-pointer ${
+                            item.tempId === editingTempId
+                              ? "text-blue-700 bg-blue-100"
+                              : "text-slate-400 hover:text-blue-600 hover:bg-blue-50"
+                          }`}
+                          title="Edit aktivitas"
+                          aria-label={`Edit ${item.title}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleRemoveDraftActivity(item.tempId)}
-                          className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50"
+                          className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
+                          title="Hapus aktivitas"
                           aria-label={`Hapus ${item.title}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
