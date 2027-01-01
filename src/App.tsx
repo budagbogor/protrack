@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   BellRing,
@@ -23,11 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { ActionPlanTracker } from "./components/ActionPlanTracker";
-import { AiMonitoringPanel } from "./components/AiMonitoringPanel";
-import {
-  AiProviderModal,
-  type PublicAiConfigStatus,
-} from "./components/AiProviderModal";
+import type { PublicAiConfigStatus } from "./components/AiProviderModal";
 import { ExecutiveDashboard } from "./components/ExecutiveDashboard";
 import {
   DataManagementModal,
@@ -35,13 +31,33 @@ import {
   TaskFormModal,
   UpdateProgressModal,
 } from "./components/Modals";
-import { NewProjectWizard } from "./components/NewProjectWizard";
-import { NeonAuthModal, type NeonSessionUser } from "./components/NeonAuthModal";
+import type { NeonSessionUser } from "./components/NeonAuthModal";
 import { NotificationDrawer } from "./components/NotificationDrawer";
-import { ProjectMembersView } from "./components/ProjectMembersView";
-import { ProjectSettings } from "./components/ProjectSettings";
-import { TimelineGantt } from "./components/TimelineGantt";
-import { UserGuide } from "./components/UserGuide";
+
+const AiMonitoringPanel = lazy(() =>
+  import("./components/AiMonitoringPanel").then((m) => ({ default: m.AiMonitoringPanel }))
+);
+const AiProviderModal = lazy(() =>
+  import("./components/AiProviderModal").then((m) => ({ default: m.AiProviderModal }))
+);
+const NewProjectWizard = lazy(() =>
+  import("./components/NewProjectWizard").then((m) => ({ default: m.NewProjectWizard }))
+);
+const NeonAuthModal = lazy(() =>
+  import("./components/NeonAuthModal").then((m) => ({ default: m.NeonAuthModal }))
+);
+const ProjectMembersView = lazy(() =>
+  import("./components/ProjectMembersView").then((m) => ({ default: m.ProjectMembersView }))
+);
+const ProjectSettings = lazy(() =>
+  import("./components/ProjectSettings").then((m) => ({ default: m.ProjectSettings }))
+);
+const TimelineGantt = lazy(() =>
+  import("./components/TimelineGantt").then((m) => ({ default: m.TimelineGantt }))
+);
+const UserGuide = lazy(() =>
+  import("./components/UserGuide").then((m) => ({ default: m.UserGuide }))
+);
 import { authClient, getAccessToken } from "./lib/neonAuth";
 import {
   fetchSealedLiveQuery,
@@ -1562,6 +1578,13 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          <Suspense
+            fallback={
+              <div className="py-16 flex items-center justify-center text-xs font-medium text-slate-500">
+                Memuat tampilan...
+              </div>
+            }
+          >
           {activeView === "dashboard" && (
             <ExecutiveDashboard
               metrics={metrics}
@@ -1672,6 +1695,7 @@ export default function App() {
               onGoToView={(v) => setActiveView(v)}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -1751,28 +1775,40 @@ export default function App() {
         onClearAll={handleClearAllTasks}
       />
 
-      <NewProjectWizard
-        isOpen={newProjectWizardOpen}
-        existingProjects={projects}
-        onClose={() => setNewProjectWizardOpen(false)}
-        onCreateProject={handleCreateProject}
-      />
+      {newProjectWizardOpen && (
+        <Suspense fallback={null}>
+          <NewProjectWizard
+            isOpen={newProjectWizardOpen}
+            existingProjects={projects}
+            onClose={() => setNewProjectWizardOpen(false)}
+            onCreateProject={handleCreateProject}
+          />
+        </Suspense>
+      )}
 
-      <NeonAuthModal
-        isOpen={neonModalOpen}
-        onClose={() => setNeonModalOpen(false)}
-        user={neonUser}
-        realtimeStatus={realtimeStatus}
-        isSyncing={neonSyncing}
-        onAuthChanged={() => setAuthRefreshKey((k) => k + 1)}
-        onSyncNow={() => void handleSyncToNeon()}
-      />
+      {neonModalOpen && (
+        <Suspense fallback={null}>
+          <NeonAuthModal
+            isOpen={neonModalOpen}
+            onClose={() => setNeonModalOpen(false)}
+            user={neonUser}
+            realtimeStatus={realtimeStatus}
+            isSyncing={neonSyncing}
+            onAuthChanged={() => setAuthRefreshKey((k) => k + 1)}
+            onSyncNow={() => void handleSyncToNeon()}
+          />
+        </Suspense>
+      )}
 
-      <AiProviderModal
-        isOpen={aiProviderModalOpen}
-        onClose={() => setAiProviderModalOpen(false)}
-        onStatusChange={(next) => setAiConfigStatus(next)}
-      />
+      {aiProviderModalOpen && (
+        <Suspense fallback={null}>
+          <AiProviderModal
+            isOpen={aiProviderModalOpen}
+            onClose={() => setAiProviderModalOpen(false)}
+            onStatusChange={(next) => setAiConfigStatus(next)}
+          />
+        </Suspense>
+      )}
 
       <NotificationDrawer
         isOpen={notifDrawerOpen}
