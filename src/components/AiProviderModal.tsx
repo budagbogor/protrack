@@ -92,7 +92,12 @@ export function AiProviderModal({
     setCustomModelMode(false);
 
     void fetch("/api/ai-config/status")
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
       .then((data) => {
         const s: PublicAiConfigStatus | undefined = data?.status;
         const p: ProviderPreset[] = Array.isArray(data?.presets) ? data.presets : [];
@@ -113,8 +118,12 @@ export function AiProviderModal({
           onStatusChange(s);
         }
       })
-      .catch(() => {
-        setFeedback({ tone: "error", text: "Gagal memuat status konfigurasi AI dari server." });
+      .catch((err) => {
+        const detail = err instanceof Error ? ` (${err.message})` : "";
+        setFeedback({
+          tone: "error",
+          text: `Gagal memuat status konfigurasi AI dari server${detail}. Pastikan API server berjalan.`,
+        });
       });
   }, [isOpen]);
 
@@ -374,10 +383,14 @@ export function AiProviderModal({
             {hasStoredKeyForSameProvider ? (
               <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                 <div className="text-emerald-800">
-                  <div className="font-semibold">Kredensial Terenkripsi di Server</div>
+                  <div className="font-semibold">
+                    {status?.source === "vault"
+                      ? "Kredensial Terenkripsi di Server (Neon Vault)"
+                      : "Aktif Global (Env Server)"}
+                  </div>
                   <div className="text-[11px] font-mono text-emerald-700">
                     {status?.keyFingerprint} · {status?.keyLength} karakter · Sumber:{" "}
-                    {status?.source === "vault" ? "Vault Terenkripsi" : "Env Server"}
+                    {status?.source === "vault" ? "Vault Terenkripsi" : "Env Server (Global)"}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

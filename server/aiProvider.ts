@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
+import { getNeonPool } from "./neonRoutes";
 
 export type AiProviderId =
   | "gemini"
@@ -33,8 +34,6 @@ export const PROVIDER_PRESETS: Record<AiProviderId, ProviderPreset> = {
       { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Cepat & Hemat)" },
       { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Penalaran Tinggi)" },
       { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-      { id: "gemini-helium", label: "Gemini Helium (Interactions)" },
-      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Interactions)" },
     ],
   },
   openai: {
@@ -142,6 +141,75 @@ export interface PublicAiConfigStatus {
 }
 
 const VAULT_FILE = path.resolve(process.cwd(), ".launchtrack-ai-vault.enc");
+const VAULT_DB_KEY = "ai_provider_vault";
+const IS_SERVERLESS = Boolean(process.env.VERCEL);
+
+let _cachedVault: VaultRecord | null = null;
+let _vaultLoadedAt = 0;
+let _vaultTableEnsured = false;
+const VAULT_CACHE_TTL_MS = 30_000;
+
+async function ensureVaultTable(): Promise<void> {
+  if (_vaultTableEnsured) return;
+  const pool = getNeonPool();
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS app_vault_settings (
+        key TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+    `);
+    _vaultTableEnsured = true;
+  } catch (err) {
+    console.error("[AI Vault] Failed to ensure table:", err instanceof Error ? err.message : err);
+  }
+}
+
+export async function hydrateAiVaultFromDb(force = false): Promise<void> {
+  const now = Date.now();
+  if (!force && _vaultLoadedAt > 0 && now - _vaultLoadedAt < VAULT_CACHE_TTL_MS) {
+    return;
+  }
+  const pool = getNeonPool();
+  if (pool) {
+    try {
+      await ensureVaultTable();
+      const res = await pool.query(
+        "SELECT payload FROM app_vault_settings WHERE key = $1 LIMIT 1",
+        [VAULT_DB_KEY]
+      );
+      if (res.rows[0]?.payload) {
+        _cachedVault = decryptJson(String(res.rows[0].payload));
+      } else if (!IS_SERVERLESS) {
+        try {
+          _cachedVault = fs.existsSync(VAULT_FILE)
+            ? decryptJson(fs.readFileSync(VAULT_FILE, "utf8"))
+            : null;
+        } catch {
+          _cachedVault = null;
+        }
+      } else {
+        _cachedVault = null;
+      }
+      _vaultLoadedAt = now;
+      return;
+    } catch (err) {
+      console.error("[AI Vault] Read from Neon failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  if (!IS_SERVERLESS) {
+    try {
+      _cachedVault = fs.existsSync(VAULT_FILE)
+        ? decryptJson(fs.readFileSync(VAULT_FILE, "utf8"))
+        : null;
+    } catch {
+      _cachedVault = null;
+    }
+  }
+  _vaultLoadedAt = now;
+}
 
 function getVaultKey(): Buffer {
   const secret =
@@ -205,27 +273,67 @@ function decryptJson(raw: string): VaultRecord | null {
 }
 
 function readVault(): VaultRecord | null {
+  if (_vaultLoadedAt > 0 || IS_SERVERLESS) {
+    return _cachedVault;
+  }
   try {
     if (!fs.existsSync(VAULT_FILE)) return null;
     const raw = fs.readFileSync(VAULT_FILE, "utf8");
-    return decryptJson(raw);
+    const parsed = decryptJson(raw);
+    _cachedVault = parsed;
+    _vaultLoadedAt = Date.now();
+    return parsed;
   } catch {
     return null;
   }
 }
 
-function writeVault(record: VaultRecord): void {
+async function writeVaultAsync(record: VaultRecord): Promise<void> {
   const payload = encryptJson(record);
-  fs.writeFileSync(VAULT_FILE, payload, { encoding: "utf8", mode: 0o600 });
+  _cachedVault = record;
+  _vaultLoadedAt = Date.now();
+
+  const pool = getNeonPool();
+  if (pool) {
+    await ensureVaultTable();
+    await pool.query(
+      `INSERT INTO app_vault_settings (key, payload, updated_at)
+       VALUES ($1, $2, now())
+       ON CONFLICT (key) DO UPDATE SET
+         payload = EXCLUDED.payload,
+         updated_at = now()`,
+      [VAULT_DB_KEY, payload]
+    );
+    return;
+  }
+
+  if (!IS_SERVERLESS) {
+    fs.writeFileSync(VAULT_FILE, payload, { encoding: "utf8", mode: 0o600 });
+  } else {
+    throw new Error("Database Neon belum tersedia untuk menyimpan konfigurasi AI di Vercel.");
+  }
 }
 
-export function clearAiVault(): void {
-  try {
-    if (fs.existsSync(VAULT_FILE)) {
-      fs.unlinkSync(VAULT_FILE);
+export async function clearAiVaultAsync(): Promise<void> {
+  _cachedVault = null;
+  _vaultLoadedAt = Date.now();
+  const pool = getNeonPool();
+  if (pool) {
+    try {
+      await ensureVaultTable();
+      await pool.query("DELETE FROM app_vault_settings WHERE key = $1", [VAULT_DB_KEY]);
+    } catch {
+      // Ignore
     }
-  } catch {
-    // Ignore
+  }
+  if (!IS_SERVERLESS) {
+    try {
+      if (fs.existsSync(VAULT_FILE)) {
+        fs.unlinkSync(VAULT_FILE);
+      }
+    } catch {
+      // Ignore
+    }
   }
 }
 
@@ -313,7 +421,7 @@ export function resolveActiveAiConfig(): ResolvedAiConfig {
     return {
       provider: "gemini",
       baseUrl: PROVIDER_PRESETS.gemini.baseUrl,
-      model: (process.env.GEMINI_MODEL || "gemini-helium").trim(),
+      model: (process.env.GEMINI_MODEL || PROVIDER_PRESETS.gemini.defaultModel).trim(),
       apiKey: envKey,
       webhookUrl: vault?.webhookUrl,
       source: "env",
@@ -355,7 +463,7 @@ export function getAiConfigStatus(): PublicAiConfigStatus {
   };
 }
 
-export function saveAiVaultConfig(input: {
+export async function saveAiVaultConfigAsync(input: {
   provider: AiProviderId;
   baseUrl?: string;
   model: string;
@@ -363,7 +471,8 @@ export function saveAiVaultConfig(input: {
   webhookUrl?: string;
   keepExistingKey?: boolean;
   verified?: boolean;
-}): PublicAiConfigStatus {
+}): Promise<PublicAiConfigStatus> {
+  await hydrateAiVaultFromDb();
   const existing = readVault();
   const preset = PROVIDER_PRESETS[input.provider];
   const cleanKey = (input.apiKey || "").trim();
@@ -390,7 +499,7 @@ export function saveAiVaultConfig(input: {
   }
 
   const now = new Date().toISOString();
-  writeVault({
+  await writeVaultAsync({
     provider: input.provider,
     baseUrl: normalizeBaseUrl(input.baseUrl, input.provider),
     model: input.model.trim() || preset.defaultModel,
@@ -436,9 +545,20 @@ function extractFirstJsonObject(text: string): string {
 export async function generateAiCompletion(options: CompletionOptions): Promise<string> {
   const active = resolveActiveAiConfig();
   const provider = options.override?.provider || active.provider;
-  const baseUrl = normalizeBaseUrl(options.override?.baseUrl || active.baseUrl, provider);
-  const model = (options.override?.model || active.model || PROVIDER_PRESETS[provider].defaultModel).trim();
-  const apiKey = (options.override?.apiKey?.trim() || active.apiKey || "").trim();
+  const baseUrl = normalizeBaseUrl(
+    options.override?.baseUrl || (provider === active.provider ? active.baseUrl : undefined),
+    provider
+  );
+  const model = (
+    options.override?.model ||
+    (provider === active.provider ? active.model : undefined) ||
+    PROVIDER_PRESETS[provider].defaultModel
+  ).trim();
+  const apiKey = options.override?.apiKey?.trim()
+    ? options.override.apiKey.trim()
+    : options.override?.provider && options.override.provider !== active.provider
+    ? ""
+    : (active.apiKey || "").trim();
   const preset = PROVIDER_PRESETS[provider];
 
   if (preset.requiresApiKey && !apiKey) {

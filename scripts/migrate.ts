@@ -111,9 +111,15 @@ async function migrate() {
 
       CREATE INDEX IF NOT EXISTS agent_snapshots_project_idx
         ON agent_task_snapshots (project_id);
+
+      CREATE TABLE IF NOT EXISTS app_vault_settings (
+        key TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
     `);
     console.log(
-      "Migration completed: projects, tasks, email_dispatch_logs, whatsapp_dispatch_logs & agent_task_snapshots tables ready (RLS disabled for Realtime compatibility)."
+      "Migration completed: projects, tasks, email_dispatch_logs, whatsapp_dispatch_logs, agent_task_snapshots & app_vault_settings tables ready (RLS disabled for Realtime compatibility)."
     );
   } finally {
     client.release();
