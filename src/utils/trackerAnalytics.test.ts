@@ -318,4 +318,28 @@ describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
     assert.equal(overview.departmentAvgPct, 25);
     assert.equal(overview.linkedTaskCountByKpi["kpi-shared-1"], 2);
   });
+
+  it("supports multiple KPI Bersama (3+) simultaneously with accurate average and task counts", () => {
+    const taskA = normalizeTask({ id: "OPS-1", department: "Operation", kpiId: "shared-1" });
+    const taskB = normalizeTask({ id: "MKT-1", department: "Marketing", kpiId: "shared-2" });
+    const taskC = normalizeTask({ id: "ENG-1", department: "Engineering", kpiId: "shared-2" });
+    const taskD = normalizeTask({ id: "HC-1", department: "Human Capital", kpiId: "shared-3" });
+
+    const multiKpis = [
+      { id: "shared-1", title: "Kesiapan Operasional", scope: "SHARED", metricUnit: "%", targetValue: 100, currentValue: 80 },
+      { id: "shared-2", title: "Akuisisi Pelanggan Awal", scope: "SHARED", metricUnit: "user", targetValue: 200, currentValue: 100 },
+      { id: "shared-3", title: "Kepatuhan SLA Go-Live", scope: "SHARED", metricUnit: "%", targetValue: 100, currentValue: 100 },
+      { id: "dept-1", title: "Stok SKU Awal", scope: "Supply Chain", metricUnit: "SKU", targetValue: 50, currentValue: 25 },
+    ];
+
+    const overview = computeKpiOverview(multiKpis, [taskA, taskB, taskC, taskD]);
+    assert.equal(overview.sharedKpis.length, 3);
+    assert.equal(overview.departmentKpis.length, 1);
+    // (80 + 50 + 100) / 3 = 76.67 -> 77
+    assert.equal(overview.sharedAvgPct, 77);
+    assert.equal(overview.departmentAvgPct, 50);
+    assert.equal(overview.linkedTaskCountByKpi["shared-1"], 1);
+    assert.equal(overview.linkedTaskCountByKpi["shared-2"], 2);
+    assert.equal(overview.linkedTaskCountByKpi["shared-3"], 1);
+  });
 });

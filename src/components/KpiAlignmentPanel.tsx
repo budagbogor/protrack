@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Target, Trash2, X } from "lucide-react";
 import type { ActionTask, Department, ProjectKpi } from "../types/actionPlan";
 import { computeKpiOverview, computeKpiProgressPct } from "../utils/trackerAnalytics";
@@ -12,6 +12,14 @@ interface KpiAlignmentPanelProps {
   editableDepartment?: string; // for dept_lead
   onUpdateSharedGoal?: (goal: string) => void;
   onSaveKpis?: (kpis: ProjectKpi[]) => void;
+}
+
+interface KpiEditDraft {
+  title: string;
+  scope: string;
+  currentValue: number;
+  targetValue: number;
+  metricUnit: string;
 }
 
 export function KpiAlignmentPanel({
@@ -36,9 +44,17 @@ export function KpiAlignmentPanel({
   const [newTarget, setNewTarget] = useState<number>(100);
   const [newCurrent, setNewCurrent] = useState<number>(0);
   const [newUnit, setNewUnit] = useState("%");
+  const [justAddedHint, setJustAddedHint] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [updatingVal, setUpdatingVal] = useState<number>(0);
+  const [editDraft, setEditDraft] = useState<KpiEditDraft>({
+    title: "",
+    scope: "SHARED",
+    currentValue: 0,
+    targetValue: 100,
+    metricUnit: "%",
+  });
 
   const overview = useMemo(() => computeKpiOverview(kpis, tasks), [kpis, tasks]);
 
@@ -47,13 +63,19 @@ export function KpiAlignmentPanel({
     return Boolean(editableDepartment) && kpi.scope === editableDepartment;
   };
 
+  const openAddFormWithScope = (scopeValue: string) => {
+    setNewScope(scopeValue);
+    setJustAddedHint(null);
+    setShowAddForm(true);
+    requestAnimationFrame(() => titleInputRef.current?.focus());
+  };
+
   const handleSaveGoal = () => {
     onUpdateSharedGoal?.(goalDraft.trim());
     setEditingGoal(false);
   };
 
-  const handleAddKpi = (e: React.FormEvent) => {
-    e.preventDefault();
+  const addKpiEntry = (keepOpen: boolean) => {
     if (!onSaveKpis || !newTitle.trim()) return;
     const scope = canManageSharedKpi ? newScope : editableDepartment || "SHARED";
     const entry: ProjectKpi = {
@@ -69,22 +91,64 @@ export function KpiAlignmentPanel({
     setNewTarget(100);
     setNewCurrent(0);
     setNewUnit("%");
-    setShowAddForm(false);
+    if (keepOpen) {
+      setJustAddedHint(
+        `KPI "${entry.title}" berhasil ditambahkan — silakan tambah KPI berikutnya.`
+      );
+      requestAnimationFrame(() => titleInputRef.current?.focus());
+    } else {
+      setJustAddedHint(null);
+      setShowAddForm(false);
+    }
+  };
+
+  const handleAddKpi = (e: React.FormEvent) => {
+    e.preventDefault();
+    addKpiEntry(true);
+  };
+
+  const handleStartEdit = (kpi: ProjectKpi) => {
+    setUpdatingId(kpi.id);
+    setEditDraft({
+      title: kpi.title,
+      scope: kpi.scope,
+      currentValue: kpi.currentValue,
+      targetValue: kpi.targetValue,
+      metricUnit: kpi.metricUnit,
+    });
   };
 
   const handleCommitUpdate = (kpi: ProjectKpi) => {
     if (!onSaveKpis) return;
-    const safeVal = Math.max(0, Number(updatingVal) || 0);
-    onSaveKpis(kpis.map((item) => (item.id === kpi.id ? { ...item, currentValue: safeVal } : item)));
+    const cleanTitle = editDraft.title.trim() || kpi.title;
+    const safeCurrent = Math.max(0, Number(editDraft.currentValue) || 0);
+    const safeTarget = Math.max(1, Number(editDraft.targetValue) || 1);
+    const safeUnit = editDraft.metricUnit.trim() || "%";
+    const safeScope = canManageSharedKpi ? editDraft.scope : kpi.scope;
+    onSaveKpis(
+      kpis.map((item) =>
+        item.id === kpi.id
+          ? {
+              ...item,
+              title: cleanTitle,
+              scope: safeScope,
+              currentValue: safeCurrent,
+              targetValue: safeTarget,
+              metricUnit: safeUnit,
+            }
+          : item
+      )
+    );
     setUpdatingId(null);
   };
 
   const handleDeleteKpi = (id: string) => {
     if (!onSaveKpis) return;
+    if (updatingId === id) setUpdatingId(null);
     onSaveKpis(kpis.filter((item) => item.id !== id));
   };
 
-  const renderKpiRow = (kpi: ProjectKpi) => {
+  const renderKpiRow = (kpi: ProjectKpi, idx: number) => {
     const pct = computeKpiProgressPct(kpi);
     const linkedCount = overview.linkedTaskCountByKpi[kpi.id] || 0;
     const editable = canEditKpi(kpi);
@@ -106,9 +170,14 @@ export function KpiAlignmentPanel({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               {kpi.scope === "SHARED" ? (
-                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded">
-                  KPI Bersama
-                </span>
+                <>
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-slate-200/80 text-slate-700 rounded">
+                    #{idx + 1}
+                  </span>
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 rounded">
+                    KPI Bersama
+                  </span>
+                </>
               ) : (
                 <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 rounded">
                   {kpi.scope}
@@ -132,11 +201,8 @@ export function KpiAlignmentPanel({
             {editable && onSaveKpis && updatingId !== kpi.id && (
               <button
                 type="button"
-                onClick={() => {
-                  setUpdatingId(kpi.id);
-                  setUpdatingVal(kpi.currentValue);
-                }}
-                title="Perbarui capaian aktual"
+                onClick={() => handleStartEdit(kpi)}
+                title="Edit KPI & perbarui capaian"
                 className="p-1 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -163,33 +229,113 @@ export function KpiAlignmentPanel({
         </div>
 
         {updatingId === kpi.id ? (
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={updatingVal}
-              onChange={(e) => setUpdatingVal(Number(e.target.value))}
-              className="w-28 h-7 px-2 text-xs font-mono bg-white border border-blue-400 rounded-md focus:outline-none"
-            />
-            <span className="text-[11px] text-slate-500 font-mono">
-              / {kpi.targetValue} {kpi.metricUnit}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleCommitUpdate(kpi)}
-              className="inline-flex items-center gap-1 px-2.5 h-7 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer"
-            >
-              <Check className="w-3 h-3" />
-              Simpan
-            </button>
-            <button
-              type="button"
-              onClick={() => setUpdatingId(null)}
-              className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+          <div className="pt-1.5 space-y-2 border-t border-slate-200/80">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className={canManageSharedKpi ? "sm:col-span-8" : "sm:col-span-12"}>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Nama KPI
+                </label>
+                <input
+                  type="text"
+                  value={editDraft.title}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  className="w-full h-7 px-2 text-xs bg-white border border-blue-400 rounded-md focus:outline-none"
+                />
+              </div>
+              {canManageSharedKpi && (
+                <div className="sm:col-span-4">
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                    Cakupan
+                  </label>
+                  <select
+                    value={editDraft.scope}
+                    onChange={(e) =>
+                      setEditDraft((prev) => ({ ...prev, scope: e.target.value }))
+                    }
+                    className="w-full h-7 px-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none"
+                  >
+                    <option value="SHARED">KPI Bersama</option>
+                    {departments.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Aktual
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={editDraft.currentValue}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({
+                      ...prev,
+                      currentValue: Number(e.target.value),
+                    }))
+                  }
+                  className="w-24 h-7 px-2 text-xs font-mono bg-white border border-blue-400 rounded-md focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Target
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={editDraft.targetValue}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({
+                      ...prev,
+                      targetValue: Number(e.target.value),
+                    }))
+                  }
+                  className="w-24 h-7 px-2 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                  Satuan
+                </label>
+                <input
+                  type="text"
+                  value={editDraft.metricUnit}
+                  onChange={(e) =>
+                    setEditDraft((prev) => ({ ...prev, metricUnit: e.target.value }))
+                  }
+                  placeholder="%"
+                  className="w-16 h-7 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center gap-1 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => handleCommitUpdate(kpi)}
+                  className="inline-flex items-center gap-1 px-2.5 h-7 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer"
+                >
+                  <Check className="w-3 h-3" />
+                  Simpan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpdatingId(null)}
+                  className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  aria-label="Batal edit KPI"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="text-[11px] font-mono text-slate-600 tabular-nums">
@@ -262,7 +408,7 @@ export function KpiAlignmentPanel({
                     <strong className="text-slate-900">Target Bersama:</strong> {sharedGoal}
                   </>
                 ) : (
-                  "Belum ada rumusan tujuan bersama. Tambahkan agar seluruh divisi selaras pada 1 KPI utama."
+                  "Belum ada rumusan tujuan bersama. Tambahkan agar seluruh divisi selaras pada target & KPI bersama."
                 )}
               </p>
               {canManageSharedKpi && onUpdateSharedGoal && (
@@ -285,8 +431,14 @@ export function KpiAlignmentPanel({
           <button
             type="button"
             onClick={() => {
-              setShowAddForm((v) => !v);
-              setNewScope(canManageSharedKpi ? "SHARED" : editableDepartment || "SHARED");
+              if (showAddForm) {
+                setShowAddForm(false);
+                setJustAddedHint(null);
+              } else {
+                openAddFormWithScope(
+                  canManageSharedKpi ? "SHARED" : editableDepartment || "SHARED"
+                );
+              }
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer shrink-0 self-start"
           >
@@ -299,85 +451,128 @@ export function KpiAlignmentPanel({
       {showAddForm && (
         <form
           onSubmit={handleAddKpi}
-          className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-200/80 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+          className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-200/80 space-y-3"
         >
-          <div className="sm:col-span-4">
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Nama KPI / Target *
-            </label>
-            <input
-              type="text"
-              required
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Contoh: Akuisisi leads awal"
-              className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-900">
+            <span>
+              Anda dapat menambahkan <strong>lebih dari 1 KPI Bersama</strong> maupun KPI per Divisi.
+            </span>
+            {justAddedHint && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{justAddedHint}</span>
+              </span>
+            )}
           </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Cakupan
-            </label>
-            <select
-              value={canManageSharedKpi ? newScope : editableDepartment || "SHARED"}
-              disabled={!canManageSharedKpi}
-              onChange={(e) => setNewScope(e.target.value)}
-              className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-4">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Nama KPI / Target *
+              </label>
+              <input
+                ref={titleInputRef}
+                type="text"
+                required
+                value={newTitle}
+                onChange={(e) => {
+                  setNewTitle(e.target.value);
+                  if (justAddedHint) setJustAddedHint(null);
+                }}
+                placeholder="Contoh: Kesiapan Go-Live / Akuisisi Leads"
+                className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Cakupan
+              </label>
+              <select
+                value={canManageSharedKpi ? newScope : editableDepartment || "SHARED"}
+                disabled={!canManageSharedKpi}
+                onChange={(e) => setNewScope(e.target.value)}
+                className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
+              >
+                {canManageSharedKpi && <option value="SHARED">KPI Bersama</option>}
+                {(canManageSharedKpi
+                  ? departments
+                  : editableDepartment
+                  ? [editableDepartment]
+                  : departments
+                ).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Aktual
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={newCurrent}
+                onChange={(e) => setNewCurrent(Number(e.target.value))}
+                className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Target
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                required
+                value={newTarget}
+                onChange={(e) => setNewTarget(Number(e.target.value))}
+                className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-1">
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Satuan
+              </label>
+              <input
+                type="text"
+                value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)}
+                placeholder="%"
+                aria-label="Satuan KPI"
+                className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddForm(false);
+                setJustAddedHint(null);
+              }}
+              className="px-3 h-8 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
             >
-              {canManageSharedKpi && <option value="SHARED">KPI Bersama</option>}
-              {(canManageSharedKpi
-                ? departments
-                : editableDepartment
-                ? [editableDepartment]
-                : departments
-              ).map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Aktual
-            </label>
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={newCurrent}
-              onChange={(e) => setNewCurrent(Number(e.target.value))}
-              className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Target
-            </label>
-            <input
-              type="number"
-              min={1}
-              step="any"
-              required
-              value={newTarget}
-              onChange={(e) => setNewTarget(Number(e.target.value))}
-              className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="sm:col-span-2 flex gap-1.5">
-            <input
-              type="text"
-              value={newUnit}
-              onChange={(e) => setNewUnit(e.target.value)}
-              placeholder="%"
-              aria-label="Satuan KPI"
-              className="w-16 h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg"
-            />
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={!newTitle.trim()}
+              onClick={() => addKpiEntry(false)}
+              className="px-3 h-8 text-xs font-semibold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 rounded-lg cursor-pointer disabled:opacity-50"
+            >
+              Simpan &amp; Tutup
+            </button>
             <button
               type="submit"
-              className="flex-1 h-9 px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1 px-3.5 h-8 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
             >
-              Simpan
+              <Plus className="w-3.5 h-3.5" />
+              <span>Simpan &amp; Tambah Lagi</span>
             </button>
           </div>
         </form>
@@ -385,28 +580,70 @@ export function KpiAlignmentPanel({
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-6 space-y-2.5">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            KPI Bersama ({overview.sharedKpis.length})
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              KPI Bersama ({overview.sharedKpis.length})
+            </div>
+            {canManageSharedKpi && onSaveKpis && (
+              <button
+                type="button"
+                onClick={() => openAddFormWithScope("SHARED")}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:text-indigo-800 hover:underline cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Tambah KPI Bersama</span>
+              </button>
+            )}
           </div>
           {overview.sharedKpis.length === 0 ? (
-            <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-xs text-slate-500 text-center">
-              Belum ada KPI Bersama terdaftar.
+            <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-xs text-slate-500 text-center space-y-2">
+              <div>Belum ada KPI Bersama terdaftar.</div>
+              {canManageSharedKpi && onSaveKpis && (
+                <button
+                  type="button"
+                  onClick={() => openAddFormWithScope("SHARED")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Tambah KPI Bersama</span>
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-2.5">{overview.sharedKpis.map(renderKpiRow)}</div>
+            <div className="space-y-2.5">
+              {overview.sharedKpis.map((kpi, idx) => renderKpiRow(kpi, idx))}
+            </div>
           )}
         </div>
 
         <div className="xl:col-span-6 space-y-2.5">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            KPI per Divisi ({overview.departmentKpis.length})
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              KPI per Divisi ({overview.departmentKpis.length})
+            </div>
+            {canAddAnyKpi && onSaveKpis && (
+              <button
+                type="button"
+                onClick={() =>
+                  openAddFormWithScope(
+                    editableDepartment || departments[0] || "SHARED"
+                  )
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-800 hover:underline cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Tambah KPI Divisi</span>
+              </button>
+            )}
           </div>
           {overview.departmentKpis.length === 0 ? (
             <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-xs text-slate-500 text-center">
               Belum ada KPI Divisi terdaftar.
             </div>
           ) : (
-            <div className="space-y-2.5">{overview.departmentKpis.map(renderKpiRow)}</div>
+            <div className="space-y-2.5">
+              {overview.departmentKpis.map((kpi, idx) => renderKpiRow(kpi, idx))}
+            </div>
           )}
         </div>
       </div>
