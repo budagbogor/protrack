@@ -474,7 +474,13 @@ export function createApiApp(): express.Express {
         if (sendEmailInvite && getEmailConfigStatus().configured && isValidEmail(email)) {
           const appUrl = (process.env.APP_URL || "").trim();
           const roleText =
-            role === "super_admin" ? "Super Admin" : role === "admin" ? "Admin" : "Member Proyek";
+            role === "super_admin"
+              ? "Super Admin"
+              : role === "admin"
+              ? "Admin"
+              : role === "dept_lead"
+              ? "Kepala Divisi"
+              : "Member Proyek";
           const bodyText = [
             `Halo ${name},`,
             "",

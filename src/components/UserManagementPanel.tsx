@@ -52,6 +52,7 @@ function normalizeWaDigits(raw?: string): string {
 const ROLE_BADGE_CLASS: Record<AppUserRole, string> = {
   super_admin: "bg-purple-50 text-purple-700 border-purple-200",
   admin: "bg-blue-50 text-blue-700 border-blue-200",
+  dept_lead: "bg-teal-50 text-teal-700 border-teal-200",
   member: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
@@ -134,7 +135,11 @@ export function UserManagementPanel({
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
-          role: isSuperAdmin ? role : "member",
+          role: isSuperAdmin
+            ? role
+            : role === "dept_lead"
+            ? "dept_lead"
+            : "member",
           department,
           phone: phone.trim(),
           password,
@@ -244,8 +249,8 @@ export function UserManagementPanel({
             <h3 className="text-sm font-bold text-slate-900">{title}</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {isSuperAdmin
-                ? "Super Admin dapat membuat & mengatur akun Super Admin, Admin, maupun Member."
-                : "Admin dapat membuat & mengatur akun login khusus Member proyek."}
+                ? "Super Admin dapat membuat & mengatur akun Super Admin, Admin, Kepala Divisi, maupun Member."
+                : "Admin dapat membuat & mengatur akun Kepala Divisi dan Member proyek."}
             </p>
           </div>
         </div>
@@ -363,26 +368,29 @@ export function UserManagementPanel({
                   Peran Akses
                 </label>
                 <select
-                  value={isSuperAdmin ? role : "member"}
-                  disabled={!isSuperAdmin}
+                  value={role}
                   onChange={(e) => setRole(e.target.value as AppUserRole)}
-                  className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg disabled:bg-slate-100"
+                  className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
                   {isSuperAdmin && <option value="super_admin">Super Admin (Akses Penuh)</option>}
-                  {isSuperAdmin && <option value="admin">Admin (Manajer Proyek)</option>}
+                  {isSuperAdmin && <option value="admin">Admin (Project Leader)</option>}
+                  <option value="dept_lead">Kepala Divisi (Kelola Divisi)</option>
                   <option value="member">Member / User (Update Tugas)</option>
                 </select>
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Departemen / Divisi
+                  Departemen / Divisi{" "}
+                  {role === "dept_lead" && <span className="text-red-500">*</span>}
                 </label>
                 <select
                   value={department}
+                  required={role === "dept_lead"}
                   onChange={(e) => setDepartment(e.target.value)}
                   className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  <option value="">Lintas Divisi</option>
+                  {role !== "dept_lead" && <option value="">Lintas Divisi</option>}
+                  {role === "dept_lead" && <option value="">Pilih Divisi...</option>}
                   {departments.map((d) => (
                     <option key={d} value={d}>
                       {d}
@@ -465,7 +473,9 @@ export function UserManagementPanel({
               {users.map((u) => {
                 const isSelf = u.id === currentUser.id;
                 const canManageTarget =
-                  isSuperAdmin || (currentUser.role === "admin" && u.role === "member");
+                  isSuperAdmin ||
+                  (currentUser.role === "admin" &&
+                    (u.role === "member" || u.role === "dept_lead"));
                 return (
                   <div
                     key={u.id}
@@ -503,7 +513,7 @@ export function UserManagementPanel({
 
                     {canManageTarget && !isSelf && (
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {isSuperAdmin && (
+                        {(isSuperAdmin || currentUser.role === "admin") && (
                           <select
                             value={u.role}
                             onChange={(e) =>
@@ -512,8 +522,9 @@ export function UserManagementPanel({
                             aria-label={`Ubah peran ${u.name}`}
                             className="h-7 px-2 text-[11px] bg-white border border-slate-300 rounded-md"
                           >
-                            <option value="super_admin">Super Admin</option>
-                            <option value="admin">Admin</option>
+                            {isSuperAdmin && <option value="super_admin">Super Admin</option>}
+                            {isSuperAdmin && <option value="admin">Admin</option>}
+                            <option value="dept_lead">Kepala Divisi</option>
                             <option value="member">Member</option>
                           </select>
                         )}

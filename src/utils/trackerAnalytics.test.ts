@@ -8,6 +8,8 @@ import {
   clampDateToRange,
   computeDashboardMetrics,
   computeDiagnostics,
+  computeKpiOverview,
+  computeKpiProgressPct,
   countWorkdays,
   diffDays,
   exportTasksToCSV,
@@ -259,5 +261,61 @@ describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
     assert.equal(engStat?.total, 0); // Lead-only count prevents double-counting
     assert.equal(mktStat?.total, 1);
     assert.equal(atStat?.total, 1);
+  });
+
+  it("supports weighted progress, KPI overview, and governance metadata normalization", () => {
+    const heavy = makeTask({
+      id: "OPR-10",
+      department: "Operation",
+      progress: 100,
+      weight: 3,
+      kpiId: "kpi-shared-1",
+      approvalStatus: "pending_approval",
+      intervention: {
+        active: true,
+        level: "red_flag",
+        directive: "Percepat minggu ini",
+        requestedBy: "Leader",
+        requestedAt: "2027-01-05 09:00",
+      },
+      auditTrail: [
+        {
+          id: "aud-1",
+          timestamp: "2027-01-05 09:00",
+          actorName: "Leader",
+          action: "Intervensi",
+          detail: "Red flag dikirim",
+        },
+      ],
+    });
+    const light = makeTask({
+      id: "OPR-11",
+      department: "Operation",
+      progress: 0,
+      weight: 1,
+      kpiId: "kpi-shared-1",
+      approvalStatus: "invalid" as ActionTask["approvalStatus"],
+    });
+
+    assert.equal(heavy.approvalStatus, "pending_approval");
+    assert.equal(heavy.intervention?.level, "red_flag");
+    assert.equal(heavy.auditTrail?.length, 1);
+    assert.equal(light.approvalStatus, "approved");
+
+    const metrics = computeDashboardMetrics([heavy, light], ["Operation"], "ALL", "2027-01-05");
+    // (100*3 + 0*1) / 4 = 75%
+    assert.equal(metrics.readinessPct, 75);
+
+    const kpis = [
+      { id: "kpi-shared-1", title: "Kesiapan Go-Live", scope: "SHARED", metricUnit: "%", targetValue: 100, currentValue: 80 },
+      { id: "kpi-mkt-1", title: "Leads", scope: "Marketing", metricUnit: "leads", targetValue: 200, currentValue: 50 },
+    ];
+    assert.equal(computeKpiProgressPct(kpis[0]), 80);
+    assert.equal(computeKpiProgressPct(kpis[1]), 25);
+
+    const overview = computeKpiOverview(kpis, [heavy, light]);
+    assert.equal(overview.sharedAvgPct, 80);
+    assert.equal(overview.departmentAvgPct, 25);
+    assert.equal(overview.linkedTaskCountByKpi["kpi-shared-1"], 2);
   });
 });

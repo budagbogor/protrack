@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   computeDependentSchedule,
+  detectCrossDepartmentBottlenecks,
   formatDependencyBadge,
   recalculateDependentTasks,
   wouldCreateDependencyCycle,
@@ -170,5 +171,79 @@ describe("taskDependencies (MS Project scheduling)", () => {
     assert.equal(formatDependencyBadge("FS", "#1", 0), "FS ← #1");
     assert.equal(formatDependencyBadge("SS", "#1", 2), "SS ← #1 (+2h)");
     assert.equal(formatDependencyBadge("FF", "OPS-01", -1), "FF ← OPS-01 (-1h)");
+  });
+
+  it("detects cross-department bottlenecks transitively and ignores completed or same-dept tasks", () => {
+    const tasks = [
+      {
+        id: "ENG-01",
+        title: "API Ready",
+        department: "Engineering",
+        pic: "Adi",
+        startDate: "2027-01-04",
+        deadline: "2027-01-08",
+        baselineDeadline: "2027-01-06",
+        progress: 40,
+        status: "Overdue",
+        dependencyType: "MANUAL" as const,
+      },
+      {
+        id: "ENG-02",
+        title: "QA Internal",
+        department: "Engineering",
+        pic: "Bina",
+        startDate: "2027-01-11",
+        deadline: "2027-01-12",
+        progress: 0,
+        status: "Not Started",
+        dependencyType: "FS" as const,
+        predecessorId: "ENG-01",
+      },
+      {
+        id: "MKT-01",
+        title: "Launch Campaign",
+        department: "Marketing",
+        pic: "Citra",
+        startDate: "2027-01-13",
+        deadline: "2027-01-18",
+        progress: 0,
+        status: "Not Started",
+        dependencyType: "FS" as const,
+        predecessorId: "ENG-02",
+      },
+      {
+        id: "OPS-01",
+        title: "Training Staff",
+        department: "Operation",
+        pic: "Deni",
+        startDate: "2027-01-11",
+        deadline: "2027-01-14",
+        progress: 0,
+        status: "Not Started",
+        dependencyType: "FS" as const,
+        predecessorId: "ENG-01",
+      },
+      {
+        id: "DONE-01",
+        title: "Completed Blocker",
+        department: "Engineering",
+        pic: "Eko",
+        startDate: "2027-01-01",
+        deadline: "2027-01-02",
+        progress: 100,
+        status: "Completed",
+        dependencyType: "MANUAL" as const,
+      },
+    ];
+
+    const bottlenecks = detectCrossDepartmentBottlenecks(tasks, "2027-01-11");
+    assert.equal(bottlenecks.length, 1);
+    assert.equal(bottlenecks[0].blockerTask.id, "ENG-01");
+    assert.equal(bottlenecks[0].severity, "critical");
+    assert.deepEqual(
+      bottlenecks[0].impactedDepartments.sort(),
+      ["Marketing", "Operation"]
+    );
+    assert.equal(bottlenecks[0].impactedTasks.length, 2);
   });
 });

@@ -31,17 +31,25 @@ describe("authService", () => {
     assert.equal(verifySessionToken("not.a.valid.token"), null);
   });
 
-  it("enforces 3-role RBAC management hierarchy", () => {
+  it("enforces 4-role RBAC management hierarchy (Super Admin, Admin, Dept Lead, Member)", () => {
     assert.equal(canActorManageRole("super_admin", "super_admin"), true);
     assert.equal(canActorManageRole("super_admin", "admin"), true);
+    assert.equal(canActorManageRole("super_admin", "dept_lead"), true);
     assert.equal(canActorManageRole("super_admin", "member"), true);
 
     assert.equal(canActorManageRole("admin", "super_admin"), false);
     assert.equal(canActorManageRole("admin", "admin"), false);
+    assert.equal(canActorManageRole("admin", "dept_lead"), true);
     assert.equal(canActorManageRole("admin", "member"), true);
+
+    assert.equal(canActorManageRole("dept_lead", "super_admin"), false);
+    assert.equal(canActorManageRole("dept_lead", "admin"), false);
+    assert.equal(canActorManageRole("dept_lead", "dept_lead"), false);
+    assert.equal(canActorManageRole("dept_lead", "member"), false);
 
     assert.equal(canActorManageRole("member", "super_admin"), false);
     assert.equal(canActorManageRole("member", "admin"), false);
+    assert.equal(canActorManageRole("member", "dept_lead"), false);
     assert.equal(canActorManageRole("member", "member"), false);
   });
 });

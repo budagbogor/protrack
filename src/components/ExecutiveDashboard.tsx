@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
+  Flag,
   MessageSquare,
   Sparkles,
   TrendingUp,
@@ -30,9 +31,12 @@ import {
   Department,
   PmbokPhase,
   ProjectConfig,
+  ProjectKpi,
   RoleScope,
   isTaskRelatedToDepartment,
 } from "../types/actionPlan";
+import { KpiAlignmentPanel } from "./KpiAlignmentPanel";
+import { detectCrossDepartmentBottlenecks } from "../utils/taskDependencies";
 import {
   DashboardMetrics,
   computeDiagnostics,
@@ -47,9 +51,15 @@ import { PriorityText, StatusIndicator } from "./StatusBadge";
 interface ExecutiveDashboardProps {
   metrics: DashboardMetrics;
   tasks: ActionTask[];
+  departments?: string[];
   activeScope: RoleScope;
   simulatedDate: string;
   projectConfig: ProjectConfig;
+  canManageSharedKpi?: boolean;
+  editableKpiDepartment?: string;
+  onUpdateSharedGoal?: (goal: string) => void;
+  onSaveKpis?: (kpis: ProjectKpi[]) => void;
+  onOpenInterventionModal?: (task: ActionTask) => void;
   onSelectDepartment: (dept: Department) => void;
   onSelectPhase: (phase: PmbokPhase) => void;
   onOpenUpdateModal: (task: ActionTask) => void;
@@ -65,9 +75,15 @@ interface DrilldownFilter {
 export function ExecutiveDashboard({
   metrics,
   tasks,
+  departments = [],
   activeScope,
   simulatedDate,
   projectConfig,
+  canManageSharedKpi = false,
+  editableKpiDepartment = "",
+  onUpdateSharedGoal,
+  onSaveKpis,
+  onOpenInterventionModal,
   onSelectDepartment,
   onSelectPhase,
   onOpenUpdateModal,
@@ -104,6 +120,11 @@ export function ExecutiveDashboard({
   const drilldownTasks = useMemo(
     () => (drilldown ? scopedTasks.filter(drilldown.predicate) : []),
     [drilldown, scopedTasks]
+  );
+
+  const bottlenecks = useMemo(
+    () => detectCrossDepartmentBottlenecks(tasks, simulatedDate),
+    [tasks, simulatedDate]
   );
 
   const paceDelta = metrics.readinessPct - metrics.expectedPacePct;
@@ -215,6 +236,93 @@ export function ExecutiveDashboard({
       </section>
 
       {/* Kesimpulan Analisa Proyek */}
+      <KpiAlignmentPanel
+        sharedGoal={projectConfig.sharedGoal}
+        kpis={projectConfig.kpis}
+        departments={departments}
+        tasks={tasks}
+        canManageSharedKpi={canManageSharedKpi}
+        editableDepartment={editableKpiDepartment}
+        onUpdateSharedGoal={onUpdateSharedGoal}
+        onSaveKpis={onSaveKpis}
+      />
+
+      {bottlenecks.length > 0 && (
+        <section
+          aria-label="Hambatan Lintas Divisi"
+          className="bg-white border border-red-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <h2 className="text-sm font-semibold text-red-900 uppercase tracking-wide">
+                Hambatan Lintas Divisi ({bottlenecks.length})
+              </h2>
+            </div>
+            <span className="text-[11px] text-red-700 font-medium">
+              Prioritas intervensi utama agar tujuan bersama tidak meleset
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            {bottlenecks.slice(0, 5).map((item) => (
+              <div
+                key={item.blockerTask.id}
+                className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                  item.severity === "critical"
+                    ? "bg-red-50/70 border-red-200"
+                    : "bg-amber-50/70 border-amber-200"
+                }`}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono font-bold text-slate-900">
+                      {item.blockerTask.id}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-white border border-slate-200 rounded text-slate-700">
+                      {item.blockerTask.department}
+                    </span>
+                    <span className="text-slate-600">PIC: {item.blockerTask.pic}</span>
+                    {item.delayDays > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-100 text-red-800 rounded">
+                        Terlambat {item.delayDays} hari
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-semibold text-slate-900">
+                    {item.blockerTask.title}
+                  </div>
+                  <p className="text-[11px] text-slate-700">
+                    Menahan <strong>{item.impactedTasks.length} rencana kerja</strong> di divisi:{" "}
+                    <strong className="text-red-800">
+                      {item.impactedDepartments.join(", ")}
+                    </strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenUpdateModal(item.blockerTask)}
+                    className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  >
+                    Detail
+                  </button>
+                  {onOpenInterventionModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenInterventionModal(item.blockerTask)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>Intervensi</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section
         aria-label="Kesimpulan Analisa Proyek"
         className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-3"

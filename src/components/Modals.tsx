@@ -4,6 +4,7 @@ import {
   Building2,
   Check,
   FileSpreadsheet,
+  Flag,
   History,
   Link2,
   MessageSquare,
@@ -57,6 +58,17 @@ interface UpdateProgressModalProps {
   currentActorRole?: string;
   teamMembers?: TeamMember[];
   workdaysMode?: WorkdaysMode;
+  initialTab?: "progress" | "intervention" | "discussion" | "history";
+  canIssueIntervention?: boolean;
+  onIssueIntervention?: (
+    taskId: string,
+    payload: { level: "attention" | "red_flag"; directive: string; notifyTeam: boolean }
+  ) => void;
+  onSubmitRecoveryPlan?: (
+    taskId: string,
+    payload: { recoveryPlan: string; recoveryTargetDate: string }
+  ) => void;
+  onResolveIntervention?: (taskId: string) => void;
   onAddComment?: (
     taskId: string,
     comment: Omit<TaskComment, "id" | "createdAt">
@@ -83,11 +95,16 @@ export function UpdateProgressModal({
   currentActorRole,
   teamMembers = [],
   workdaysMode = "mon-fri",
+  initialTab = "progress",
+  canIssueIntervention = false,
+  onIssueIntervention,
+  onSubmitRecoveryPlan,
+  onResolveIntervention,
   onAddComment,
   onClose,
   onSave,
 }: UpdateProgressModalProps) {
-  const [tab, setTab] = useState<"progress" | "discussion" | "history">("progress");
+  const [tab, setTab] = useState<"progress" | "intervention" | "discussion" | "history">(initialTab);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<TaskStatus>("In Progress");
   const [note, setNote] = useState("");
@@ -101,9 +118,15 @@ export function UpdateProgressModal({
   const [commentKind, setCommentKind] = useState<TaskCommentKind>("response");
   const [commentText, setCommentText] = useState("");
 
+  const [intvLevel, setIntvLevel] = useState<"attention" | "red_flag">("red_flag");
+  const [intvDirective, setIntvDirective] = useState("");
+  const [intvNotify, setIntvNotify] = useState(true);
+  const [recPlan, setRecPlan] = useState("");
+  const [recDate, setRecDate] = useState("");
+
   useEffect(() => {
     if (task) {
-      setTab("progress");
+      setTab(initialTab || "progress");
       setProgress(task.progress);
       setStatus(task.status);
       setNote(task.lastUpdateNote || "");
@@ -117,10 +140,15 @@ export function UpdateProgressModal({
       setCommentAuthor(currentActorName || task.pic || "Tim");
       setCommentKind("response");
       setCommentText("");
+      setIntvLevel(task.intervention?.level || "red_flag");
+      setIntvDirective(task.intervention?.active ? task.intervention.directive : "");
+      setIntvNotify(true);
+      setRecPlan(task.intervention?.recoveryPlan || "");
+      setRecDate(task.intervention?.recoveryTargetDate || task.deadline);
     }
-    // Only reset tab and unsaved fields when opening a DIFFERENT task
+    // Only reset tab and unsaved fields when opening a DIFFERENT task or requested tab
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id]);
+  }, [task?.id, initialTab]);
 
   if (!task) return null;
 
@@ -219,6 +247,21 @@ export function UpdateProgressModal({
             }`}
           >
             Progres &amp; Jadwal
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("intervention")}
+            className={`pb-2.5 border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              tab === "intervention"
+                ? "border-red-600 text-red-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>Intervensi &amp; Pemulihan</span>
+            {task.intervention?.active && (
+              <span className="w-2 h-2 rounded-full bg-red-600" />
+            )}
           </button>
           <button
             type="button"
@@ -578,39 +621,242 @@ export function UpdateProgressModal({
           </div>
         )}
 
-        {tab === "history" && (
-          <div className="overflow-y-auto px-6 py-5 space-y-2">
-            {task.logs.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">
-                Belum ada riwayat pembaruan.
-              </p>
+        {tab === "intervention" && (
+          <div className="overflow-y-auto px-6 py-5 space-y-5 text-xs">
+            {task.intervention?.active ? (
+              <div
+                className={`p-4 rounded-xl border space-y-2 ${
+                  task.intervention.level === "red_flag"
+                    ? "bg-red-50 border-red-200 text-red-900"
+                    : "bg-amber-50 border-amber-200 text-amber-900"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wide text-[11px]">
+                    <Flag className="w-3.5 h-3.5" />
+                    {task.intervention.level === "red_flag"
+                      ? "Red Flag Intervensi Aktif"
+                      : "Arahan Perhatian Leader"}
+                  </span>
+                  <span className="font-mono text-[10px] opacity-80">
+                    {task.intervention.requestedBy} · {task.intervention.requestedAt}
+                  </span>
+                </div>
+                <p className="leading-relaxed whitespace-pre-line">
+                  {task.intervention.directive}
+                </p>
+                {canIssueIntervention && onResolveIntervention && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onResolveIntervention(task.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-50 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Tandai Intervensi Selesai</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : (
-              task.logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-start justify-between gap-3 py-2.5 px-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      <span>{log.updatedBy}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono text-slate-500 tabular-nums">
-                        {log.timestamp}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">
+                Tidak ada intervensi aktif pada rencana kerja ini.
+                {task.intervention?.resolvedAt && (
+                  <span className="block text-[11px] text-emerald-700 mt-1">
+                    Intervensi terakhir diselesaikan oleh {task.intervention.resolvedBy || "-"} ({task.intervention.resolvedAt}).
+                  </span>
+                )}
+              </div>
+            )}
+
+            {canIssueIntervention && onIssueIntervention && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!intvDirective.trim()) return;
+                  onIssueIntervention(task.id, {
+                    level: intvLevel,
+                    directive: intvDirective.trim(),
+                    notifyTeam: intvNotify,
+                  });
+                }}
+                className="p-4 rounded-xl bg-white border border-slate-200 space-y-3"
+              >
+                <div className="font-bold text-slate-900">
+                  {task.intervention?.active
+                    ? "Perbarui Arahan Intervensi Leader"
+                    : "Kirim Intervensi / Red Flag Leader"}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIntvLevel("attention")}
+                    className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                      intvLevel === "attention"
+                        ? "bg-amber-500 text-white border-amber-500"
+                        : "bg-slate-50 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    Perhatian
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIntvLevel("red_flag")}
+                    className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                      intvLevel === "red_flag"
+                        ? "bg-red-600 text-white border-red-600"
+                        : "bg-slate-50 text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    Red Flag Kritis
+                  </button>
+                </div>
+                <textarea
+                  rows={3}
+                  required
+                  value={intvDirective}
+                  onChange={(e) => setIntvDirective(e.target.value)}
+                  placeholder="Tuliskan arahan konkret, prioritas percepatan, atau permintaan recovery plan kepada PIC & Kepala Divisi..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-red-500"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={intvNotify}
+                      onChange={(e) => setIntvNotify(e.target.checked)}
+                      className="rounded border-slate-300 text-red-600"
+                    />
+                    <span>Kirim peringatan otomatis (In-App + Email/WA jika aktif)</span>
+                  </label>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>Kirim Intervensi</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {onSubmitRecoveryPlan && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!recPlan.trim()) return;
+                  onSubmitRecoveryPlan(task.id, {
+                    recoveryPlan: recPlan.trim(),
+                    recoveryTargetDate: recDate || task.deadline,
+                  });
+                }}
+                className="p-4 rounded-xl bg-blue-50/50 border border-blue-200/80 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-blue-950">
+                    Rencana Pemulihan (Recovery Plan)
+                  </span>
+                  {task.intervention?.recoverySubmittedAt && (
+                    <span className="text-[10px] font-mono text-blue-700">
+                      Diisi oleh {task.intervention.recoverySubmittedBy || "-"} ({task.intervention.recoverySubmittedAt})
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={recPlan}
+                  onChange={(e) => setRecPlan(e.target.value)}
+                  placeholder="Jelaskan langkah konkret untuk mengejar keterlambatan / menjaga target Go-Live..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                />
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Target Tanggal Pemulihan
+                    </label>
+                    <input
+                      type="date"
+                      value={recDate}
+                      onChange={(e) => setRecDate(e.target.value)}
+                      className="h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-4 h-9 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                  >
+                    Simpan Recovery Plan
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        {tab === "history" && (
+          <div className="overflow-y-auto px-6 py-5 space-y-5">
+            {task.auditTrail && task.auditTrail.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Jejak Audit Perubahan, Persetujuan &amp; Intervensi ({task.auditTrail.length})
+                </div>
+                {task.auditTrail.map((aud) => (
+                  <div
+                    key={aud.id}
+                    className="py-2 px-3 bg-indigo-50/50 border border-indigo-100 rounded-lg text-xs space-y-0.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-indigo-900">
+                        {aud.action} · {aud.actorName}
+                        {aud.actorRole ? ` (${aud.actorRole})` : ""}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+                        {aud.timestamp}
                       </span>
                     </div>
-                    <p className="text-slate-600 leading-relaxed">{log.note}</p>
+                    <p className="text-slate-700 leading-relaxed">{aud.detail}</p>
                   </div>
-                  <div className="shrink-0 text-right space-y-1">
-                    <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                      {log.previousProgress}% → {log.newProgress}%
-                    </span>
-                    <div>
-                      <StatusIndicator status={log.status} />
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Riwayat Progres ({task.logs.length})
+              </div>
+              {task.logs.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  Belum ada riwayat pembaruan progres.
+                </p>
+              ) : (
+                task.logs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-start justify-between gap-3 py-2.5 px-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 text-slate-700 font-medium">
+                        <span>{log.updatedBy}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-500 tabular-nums">
+                          {log.timestamp}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 leading-relaxed">{log.note}</p>
+                    </div>
+                    <div className="shrink-0 text-right space-y-1">
+                      <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                        {log.previousProgress}% → {log.newProgress}%
+                      </span>
+                      <div>
+                        <StatusIndicator status={log.status} />
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -628,6 +874,7 @@ interface TaskFormModalProps {
   teamMembers?: TeamMember[];
   defaultDepartment: Department;
   projectConfig: ProjectConfig;
+  lockedDepartment?: string;
   onQuickAddDepartment: (name: string, targetProjectId?: string) => boolean;
   onQuickAddMember?: (member: Omit<TeamMember, "id">, targetProjectId?: string) => void;
   onClose: () => void;
@@ -648,6 +895,7 @@ export function TaskFormModal({
   teamMembers = [],
   defaultDepartment,
   projectConfig,
+  lockedDepartment = "",
   onQuickAddDepartment,
   onQuickAddMember,
   onClose,
@@ -669,6 +917,8 @@ export function TaskFormModal({
   const [priority, setPriority] = useState<TaskPriority>(projectConfig.defaultPriority);
   const [status, setStatus] = useState<TaskStatus>("Not Started");
   const [progress, setProgress] = useState(0);
+  const [weight, setWeight] = useState(1);
+  const [kpiId, setKpiId] = useState("");
   const [lastUpdateNote, setLastUpdateNote] = useState("");
   const [blockerNote, setBlockerNote] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -730,6 +980,8 @@ export function TaskFormModal({
         setPriority(editingTask.priority);
         setStatus(editingTask.status);
         setProgress(editingTask.progress);
+        setWeight(editingTask.weight || 1);
+        setKpiId(editingTask.kpiId || "");
         setLastUpdateNote(editingTask.lastUpdateNote);
         setBlockerNote(editingTask.blockerNote || "");
       } else {
@@ -746,7 +998,9 @@ export function TaskFormModal({
         setTitle("");
         setDescription("");
         setDepartment(
-          initDepts.includes(defaultDepartment)
+          lockedDepartment
+            ? lockedDepartment
+            : initDepts.includes(defaultDepartment)
             ? defaultDepartment
             : initDepts[0] || "Operation"
         );
@@ -767,6 +1021,8 @@ export function TaskFormModal({
         setPriority(initCfg.defaultPriority);
         setStatus("Not Started");
         setProgress(0);
+        setWeight(1);
+        setKpiId("");
         setLastUpdateNote("Rencana kerja terdaftar.");
         setBlockerNote("");
       }
@@ -948,6 +1204,8 @@ export function TaskFormModal({
         dependencyType,
         predecessorId: dependencyType === "MANUAL" ? undefined : predecessorId,
         dependencyLagDays: dependencyType === "MANUAL" ? 0 : lagDays,
+        weight: Math.min(10, Math.max(1, Math.round(Number(weight) || 1))),
+        kpiId: kpiId || undefined,
         progress,
         status: progress === 100 ? "Completed" : status,
         priority,
@@ -1073,13 +1331,15 @@ export function TaskFormModal({
                 <label className="block text-sm font-medium text-slate-700">
                   Departemen Utama (Lead)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setAddingDeptInline((v) => !v)}
-                  className="text-xs font-medium text-blue-600 hover:text-blue-800"
-                >
-                  {addingDeptInline ? "Batal" : "+ Divisi Baru"}
-                </button>
+                {!lockedDepartment && (
+                  <button
+                    type="button"
+                    onClick={() => setAddingDeptInline((v) => !v)}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-800"
+                  >
+                    {addingDeptInline ? "Batal" : "+ Divisi Baru"}
+                  </button>
+                )}
               </div>
               {addingDeptInline ? (
                 <div className="flex items-center gap-1.5">
@@ -1100,7 +1360,8 @@ export function TaskFormModal({
                 </div>
               ) : (
                 <select
-                  value={department}
+                  value={lockedDepartment || department}
+                  disabled={Boolean(lockedDepartment)}
                   onChange={(e) => {
                     const nextDept = e.target.value;
                     setDepartment(nextDept);
@@ -1112,7 +1373,7 @@ export function TaskFormModal({
                       );
                     }
                   }}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-600"
                 >
                   {effectiveDepartments.map((dept) => (
                     <option key={dept} value={dept}>
@@ -1569,6 +1830,44 @@ export function TaskFormModal({
                 }
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div className="sm:col-span-4">
+              <label
+                className="block text-sm font-medium text-slate-700 mb-1"
+                title="Semakin besar bobot, semakin besar pengaruh tugas ini terhadap persentase kesiapan proyek."
+              >
+                Bobot Tugas (1–10)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={weight}
+                onChange={(e) =>
+                  setWeight(Math.min(10, Math.max(1, Math.round(Number(e.target.value) || 1))))
+                }
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+              />
+            </div>
+            <div className="sm:col-span-8">
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Terkait KPI Proyek <span className="text-slate-400 font-normal">(Opsional)</span>
+              </label>
+              <select
+                value={kpiId}
+                onChange={(e) => setKpiId(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600"
+              >
+                <option value="">Tidak dikaitkan ke KPI</option>
+                {(effectiveConfig.kpis || []).map((k) => (
+                  <option key={k.id} value={k.id}>
+                    [{k.scope === "SHARED" ? "KPI Bersama" : k.scope}] {k.title} ({k.currentValue}/{k.targetValue} {k.metricUnit})
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

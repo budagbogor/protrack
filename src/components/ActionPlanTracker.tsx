@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CalendarRange,
+  Check,
   Edit3,
   Eye,
   Filter,
+  Flag,
   Link2,
   Lock,
   MessageSquare,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   ALL_TEAM_DEPARTMENT,
+  APPROVAL_STATUS_LABELS,
   ActionTask,
   Department,
   PMBOK_PHASES,
@@ -23,6 +26,7 @@ import {
   PmbokPhase,
   ProjectConfig,
   RoleScope,
+  TaskApprovalStatus,
   TaskPriority,
   TaskStatus,
   isTaskRelatedToDepartment,
@@ -52,7 +56,15 @@ interface ActionPlanTrackerProps {
   onDeleteTask: (taskId: string) => void;
   onLockBaseline?: () => void;
   canManageTasks?: boolean;
+  isLeader?: boolean;
+  lockedDepartment?: string;
   hasActiveProject?: boolean;
+  onApproveTask?: (
+    taskId: string,
+    decision: "approved" | "revision_requested" | "pending_approval",
+    note?: string
+  ) => void;
+  onOpenInterventionModal?: (task: ActionTask) => void;
   onSwitchToTimeline: () => void;
 }
 
@@ -71,7 +83,11 @@ export function ActionPlanTracker({
   onDeleteTask,
   onLockBaseline,
   canManageTasks = true,
+  isLeader = false,
+  lockedDepartment = "",
   hasActiveProject = true,
+  onApproveTask,
+  onOpenInterventionModal,
   onSwitchToTimeline,
 }: ActionPlanTrackerProps) {
   const [search, setSearch] = useState("");
@@ -80,6 +96,9 @@ export function ActionPlanTracker({
     initialPhaseFilter
   );
   const [statusFilter, setStatusFilter] = useState<TaskStatus | "ALL">("ALL");
+  const [approvalFilter, setApprovalFilter] = useState<TaskApprovalStatus | "ALL">("ALL");
+  const [revisionTaskId, setRevisionTaskId] = useState<string | null>(null);
+  const [revisionNoteDraft, setRevisionNoteDraft] = useState("");
   const [monthFilter, setMonthFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "ALL">("ALL");
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
@@ -94,11 +113,22 @@ export function ActionPlanTracker({
     Rendah: 3,
   };
 
+  const pendingApprovalCount = useMemo(
+    () =>
+      tasks.filter(
+        (t) =>
+          (t.approvalStatus || "approved") === "pending_approval" ||
+          t.approvalStatus === "draft"
+      ).length,
+    [tasks]
+  );
+
   const hasActiveFilters =
     search.trim() !== "" ||
     deptFilter !== "ALL" ||
     phaseFilter !== "ALL" ||
     statusFilter !== "ALL" ||
+    approvalFilter !== "ALL" ||
     monthFilter !== "ALL" ||
     priorityFilter !== "ALL";
 
@@ -133,6 +163,9 @@ export function ActionPlanTracker({
         if (statusFilter !== "ALL" && task.status !== statusFilter) {
           return false;
         }
+        if (approvalFilter !== "ALL" && (task.approvalStatus || "approved") !== approvalFilter) {
+          return false;
+        }
         if (priorityFilter !== "ALL" && task.priority !== priorityFilter) {
           return false;
         }
@@ -165,6 +198,7 @@ export function ActionPlanTracker({
     phaseFilter,
     monthFilter,
     statusFilter,
+    approvalFilter,
     priorityFilter,
     search,
     sortBy,
@@ -177,6 +211,7 @@ export function ActionPlanTracker({
     onClearInitialPhaseFilter();
     setMonthFilter("ALL");
     setStatusFilter("ALL");
+    setApprovalFilter("ALL");
     setPriorityFilter("ALL");
   };
 
@@ -196,6 +231,23 @@ export function ActionPlanTracker({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {pendingApprovalCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setApprovalFilter((prev) =>
+                    prev === "pending_approval" ? "ALL" : "pending_approval"
+                  )
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  approvalFilter === "pending_approval"
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                }`}
+              >
+                <span>Menunggu Review ({pendingApprovalCount})</span>
+              </button>
+            )}
             {canManageTasks && onLockBaseline && tasks.length > 0 && (
               <button
                 type="button"
@@ -306,6 +358,19 @@ export function ActionPlanTracker({
             <option value="At Risk">Berisiko / Tertunda</option>
             <option value="Overdue">Terlambat / Terkendala</option>
             <option value="Not Started">Belum Mulai</option>
+          </select>
+
+          <select
+            value={approvalFilter}
+            onChange={(e) => setApprovalFilter(e.target.value as TaskApprovalStatus | "ALL")}
+            aria-label="Filter Persetujuan"
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="ALL">Semua Persetujuan</option>
+            <option value="pending_approval">Menunggu Review</option>
+            <option value="revision_requested">Perlu Revisi</option>
+            <option value="draft">Draft</option>
+            <option value="approved">Disetujui</option>
           </select>
 
           <select
@@ -446,6 +511,11 @@ export function ActionPlanTracker({
                     activeScope === "ALL" ||
                     task.department === activeScope ||
                     task.department === ALL_TEAM_DEPARTMENT;
+                  const canManageRow =
+                    canManageTasks &&
+                    (!lockedDepartment || task.department === lockedDepartment);
+                  const approvalState: TaskApprovalStatus =
+                    task.approvalStatus || "approved";
                   const flag = getEffectiveTaskFlag(
                     task,
                     simulatedDate,
@@ -498,9 +568,57 @@ export function ActionPlanTracker({
                             </span>
                           )}
                         </div>
-                        <div className="font-medium text-slate-900 mt-1 leading-snug">
-                          {task.title}
+                        <div className="font-medium text-slate-900 mt-1 leading-snug flex flex-wrap items-center gap-1.5">
+                          <span>{task.title}</span>
+                          {(task.weight || 1) > 1 && (
+                            <span
+                              title="Bobot pengaruh terhadap kesiapan proyek"
+                              className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded"
+                            >
+                              Bobot {task.weight}x
+                            </span>
+                          )}
+                          {approvalState !== "approved" && (
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${
+                                approvalState === "pending_approval"
+                                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                                  : approvalState === "revision_requested"
+                                  ? "bg-red-50 text-red-700 border-red-200"
+                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                              }`}
+                            >
+                              {APPROVAL_STATUS_LABELS[approvalState]}
+                            </span>
+                          )}
                         </div>
+                        {approvalState === "revision_requested" && task.approvalNote && (
+                          <p className="mt-1 text-[11px] text-red-700 bg-red-50/70 border border-red-200/70 rounded px-2 py-0.5 inline-block">
+                            Catatan Revisi: {task.approvalNote}
+                          </p>
+                        )}
+                        {task.intervention?.active && (
+                          <div
+                            className={`mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[11px] px-2 py-1 rounded border ${
+                              task.intervention.level === "red_flag"
+                                ? "bg-red-50 text-red-800 border-red-200"
+                                : "bg-amber-50 text-amber-900 border-amber-200"
+                            }`}
+                          >
+                            <Flag className="w-3 h-3 shrink-0" />
+                            <span className="font-semibold">
+                              {task.intervention.level === "red_flag"
+                                ? "Red Flag:"
+                                : "Perhatian:"}
+                            </span>
+                            <span className="line-clamp-1">{task.intervention.directive}</span>
+                            {task.intervention.recoveryPlan && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 rounded">
+                                Recovery Plan Ada
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {(() => {
                           if (
                             !task.dependencyType ||
@@ -622,12 +740,27 @@ export function ActionPlanTracker({
                                 </span>
                               )}
                             </button>
-                            {canManageTasks && (
+                            {onOpenInterventionModal && (isLeader || task.intervention?.active) && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenInterventionModal(task)}
+                                className={`p-1.5 rounded transition-colors cursor-pointer ${
+                                  task.intervention?.active
+                                    ? "text-red-600 bg-red-50 hover:bg-red-100"
+                                    : "text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                }`}
+                                title="Intervensi & Recovery Plan"
+                                aria-label={`Intervensi ${task.title}`}
+                              >
+                                <Flag className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canManageRow && (
                               <>
                                 <button
                                   type="button"
                                   onClick={() => onOpenEditModal(task)}
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors"
+                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors cursor-pointer"
                                   title="Ubah Detail"
                                   aria-label={`Ubah ${task.title}`}
                                 >
@@ -657,7 +790,7 @@ export function ActionPlanTracker({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(task.id)}
-                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
                                     title="Hapus"
                                     aria-label={`Hapus ${task.title}`}
                                   >
@@ -671,6 +804,81 @@ export function ActionPlanTracker({
                           <span className="text-xs text-slate-400">
                             Terkunci
                           </span>
+                        )}
+                        {onApproveTask && (
+                          <div className="mt-1.5 flex flex-wrap justify-end gap-1">
+                            {isLeader &&
+                              (approvalState === "pending_approval" ||
+                                approvalState === "draft") && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onApproveTask(task.id, "approved")}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    Setujui
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRevisionTaskId(task.id);
+                                      setRevisionNoteDraft("");
+                                    }}
+                                    className="px-2 py-0.5 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded hover:bg-amber-100 cursor-pointer"
+                                  >
+                                    Minta Revisi
+                                  </button>
+                                </>
+                              )}
+                            {!isLeader &&
+                              canManageRow &&
+                              (approvalState === "draft" ||
+                                approvalState === "revision_requested") && (
+                                <button
+                                  type="button"
+                                  onClick={() => onApproveTask(task.id, "pending_approval")}
+                                  className="px-2 py-0.5 text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer"
+                                >
+                                  Ajukan Review
+                                </button>
+                              )}
+                          </div>
+                        )}
+                        {revisionTaskId === task.id && onApproveTask && (
+                          <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-left space-y-1.5">
+                            <input
+                              type="text"
+                              value={revisionNoteDraft}
+                              onChange={(e) => setRevisionNoteDraft(e.target.value)}
+                              placeholder="Alasan / arahan revisi..."
+                              className="w-full h-7 px-2 text-[11px] bg-white border border-amber-300 rounded"
+                            />
+                            <div className="flex justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setRevisionTaskId(null)}
+                                className="px-2 py-0.5 text-[10px] text-slate-600 cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onApproveTask(
+                                    task.id,
+                                    "revision_requested",
+                                    revisionNoteDraft.trim() || "Mohon tinjau kembali target dan jadwal."
+                                  );
+                                  setRevisionTaskId(null);
+                                  setRevisionNoteDraft("");
+                                }}
+                                className="px-2 py-0.5 text-[10px] font-semibold text-white bg-amber-600 rounded hover:bg-amber-700 cursor-pointer"
+                              >
+                                Kirim Revisi
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </td>
                     </tr>

@@ -15,6 +15,7 @@ import {
   formatDateIndo,
   getEffectiveTaskFlag,
 } from "../utils/trackerAnalytics";
+import { detectCrossDepartmentBottlenecks } from "../utils/taskDependencies";
 
 interface TimelineGanttProps {
   tasks: ActionTask[];
@@ -40,6 +41,13 @@ export function TimelineGantt({
   onSwitchToTable,
 }: TimelineGanttProps) {
   const [groupBy, setGroupBy] = useState<"department" | "phase">("department");
+
+  const bottleneckByTaskId = new Map(
+    detectCrossDepartmentBottlenecks(tasks, simulatedDate).map((b) => [
+      b.blockerTask.id,
+      b,
+    ])
+  );
 
   const hasAllTeamTasks = tasks.some((t) => t.department === ALL_TEAM_DEPARTMENT);
   const groupsToRender =
@@ -262,12 +270,22 @@ export function TimelineGantt({
                                 <span className="text-xs font-medium text-slate-900 truncate">
                                   {task.title}
                                 </span>
-                                {task.blockerNote && (
-                                  <AlertTriangle
-                                    className="w-3.5 h-3.5 text-red-600 shrink-0"
-                                    aria-label="Terdapat kendala"
-                                  />
-                                )}
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {bottleneckByTaskId.has(task.id) && (
+                                    <span
+                                      title={`Menahan divisi: ${bottleneckByTaskId.get(task.id)!.impactedDepartments.join(", ")}`}
+                                      className="px-1.5 py-0.5 text-[9px] font-bold bg-red-50 text-red-700 border border-red-200 rounded whitespace-nowrap"
+                                    >
+                                      Menahan {bottleneckByTaskId.get(task.id)!.impactedDepartments.length} divisi
+                                    </span>
+                                  )}
+                                  {task.blockerNote && (
+                                    <AlertTriangle
+                                      className="w-3.5 h-3.5 text-red-600 shrink-0"
+                                      aria-label="Terdapat kendala"
+                                    />
+                                  )}
+                                </div>
                               </div>
                               <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
                                 <span className="font-mono text-slate-600">

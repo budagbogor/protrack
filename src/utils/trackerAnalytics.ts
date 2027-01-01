@@ -7,8 +7,12 @@ import {
   PMBOK_PHASES,
   PmbokPhase,
   ProjectConfig,
+  ProjectKpi,
   ProjectWorkspace,
   RoleScope,
+  TaskApprovalStatus,
+  TaskAuditEntry,
+  TaskIntervention,
   TaskStatus,
   WorkdaysMode,
   getDepartmentShortLabel,
@@ -89,6 +93,59 @@ export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
     raw.dependencyType === "MANUAL"
       ? raw.dependencyType
       : "MANUAL";
+  const weight =
+    typeof raw.weight === "number" && Number.isFinite(raw.weight)
+      ? Math.min(10, Math.max(1, Math.round(raw.weight)))
+      : 1;
+  const kpiId =
+    typeof raw.kpiId === "string" && raw.kpiId.trim() ? raw.kpiId.trim() : undefined;
+  const validApprovalStatus: TaskApprovalStatus =
+    raw.approvalStatus === "draft" ||
+    raw.approvalStatus === "pending_approval" ||
+    raw.approvalStatus === "approved" ||
+    raw.approvalStatus === "revision_requested"
+      ? raw.approvalStatus
+      : "approved";
+  const intervention: TaskIntervention | undefined =
+    raw.intervention && typeof raw.intervention === "object" && raw.intervention.directive
+      ? {
+          active: Boolean(raw.intervention.active),
+          level: raw.intervention.level === "red_flag" ? "red_flag" : "attention",
+          directive: String(raw.intervention.directive),
+          requestedBy: String(raw.intervention.requestedBy || "-"),
+          requestedAt: String(raw.intervention.requestedAt || ""),
+          recoveryPlan: raw.intervention.recoveryPlan
+            ? String(raw.intervention.recoveryPlan)
+            : undefined,
+          recoveryTargetDate: isValidIsoDate(raw.intervention.recoveryTargetDate)
+            ? raw.intervention.recoveryTargetDate
+            : undefined,
+          recoverySubmittedBy: raw.intervention.recoverySubmittedBy
+            ? String(raw.intervention.recoverySubmittedBy)
+            : undefined,
+          recoverySubmittedAt: raw.intervention.recoverySubmittedAt
+            ? String(raw.intervention.recoverySubmittedAt)
+            : undefined,
+          resolvedAt: raw.intervention.resolvedAt
+            ? String(raw.intervention.resolvedAt)
+            : undefined,
+          resolvedBy: raw.intervention.resolvedBy
+            ? String(raw.intervention.resolvedBy)
+            : undefined,
+        }
+      : undefined;
+  const auditTrail: TaskAuditEntry[] | undefined = Array.isArray(raw.auditTrail)
+    ? raw.auditTrail
+        .filter((e) => e && typeof e === "object" && typeof e.action === "string")
+        .map((e) => ({
+          id: String(e.id || `aud-${Date.now()}`),
+          timestamp: String(e.timestamp || ""),
+          actorName: String(e.actorName || "-"),
+          actorRole: e.actorRole ? String(e.actorRole) : undefined,
+          action: String(e.action),
+          detail: String(e.detail || ""),
+        }))
+    : undefined;
 
   const normalizedDept =
     raw.department && String(raw.department).trim()
@@ -134,6 +191,23 @@ export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
       Number.isFinite(raw.dependencyLagDays)
         ? Math.max(-365, Math.min(365, Math.round(raw.dependencyLagDays)))
         : 0,
+    weight,
+    kpiId,
+    approvalStatus: validApprovalStatus,
+    approvalNote:
+      typeof raw.approvalNote === "string" && raw.approvalNote.trim()
+        ? raw.approvalNote.trim()
+        : undefined,
+    approvedBy:
+      typeof raw.approvedBy === "string" && raw.approvedBy.trim()
+        ? raw.approvedBy.trim()
+        : undefined,
+    approvedAt:
+      typeof raw.approvedAt === "string" && raw.approvedAt.trim()
+        ? raw.approvedAt.trim()
+        : undefined,
+    intervention,
+    auditTrail,
     progress,
     status: progress === 100 ? "Completed" : validStatus,
     priority: validPriority,
@@ -772,6 +846,73 @@ function buildDynamicCheckpoints(startDate: string, endDate: string) {
   return checkpoints;
 }
 
+export function computeKpiProgressPct(kpi: ProjectKpi): number {
+  const target = Number(kpi.targetValue);
+  const current = Number(kpi.currentValue);
+  if (!Number.isFinite(target) || target <= 0) return 0;
+  if (!Number.isFinite(current) || current <= 0) return 0;
+  return Math.min(100, Math.round((current / target) * 100));
+}
+
+export interface KpiOverview {
+  sharedKpis: ProjectKpi[];
+  departmentKpis: ProjectKpi[];
+  sharedAvgPct: number;
+  departmentAvgPct: number;
+  linkedTaskCountByKpi: Record<string, number>;
+}
+
+export function computeKpiOverview(
+  kpis: ProjectKpi[] = [],
+  tasks: ActionTask[] = []
+): KpiOverview {
+  const sharedKpis = kpis.filter((k) => k.scope === "SHARED");
+  const departmentKpis = kpis.filter((k) => k.scope !== "SHARED");
+  const sharedAvgPct =
+    sharedKpis.length === 0
+      ? 0
+      : Math.round(
+          sharedKpis.reduce((sum, k) => sum + computeKpiProgressPct(k), 0) /
+            sharedKpis.length
+        );
+  const departmentAvgPct =
+    departmentKpis.length === 0
+      ? 0
+      : Math.round(
+          departmentKpis.reduce((sum, k) => sum + computeKpiProgressPct(k), 0) /
+            departmentKpis.length
+        );
+  const linkedTaskCountByKpi: Record<string, number> = {};
+  for (const t of tasks) {
+    if (t.kpiId) {
+      linkedTaskCountByKpi[t.kpiId] = (linkedTaskCountByKpi[t.kpiId] || 0) + 1;
+    }
+  }
+  return {
+    sharedKpis,
+    departmentKpis,
+    sharedAvgPct,
+    departmentAvgPct,
+    linkedTaskCountByKpi,
+  };
+}
+
+function weightedAverage(items: ActionTask[], getter: (t: ActionTask) => number): number {
+  if (items.length === 0) return 0;
+  let totalWeight = 0;
+  let weightedSum = 0;
+  for (const item of items) {
+    const w =
+      typeof item.weight === "number" && Number.isFinite(item.weight) && item.weight > 0
+        ? item.weight
+        : 1;
+    totalWeight += w;
+    weightedSum += getter(item) * w;
+  }
+  if (totalWeight <= 0) return 0;
+  return Math.round(weightedSum / totalWeight);
+}
+
 export function computeDashboardMetrics(
   allTasks: ActionTask[],
   departments: string[],
@@ -785,22 +926,10 @@ export function computeDashboardMetrics(
       : allTasks.filter((t) => isTaskRelatedToDepartment(t, scope));
 
   const totalTasks = scopedTasks.length;
-  const readinessPct =
-    totalTasks === 0
-      ? 0
-      : Math.round(
-          scopedTasks.reduce((acc, t) => acc + t.progress, 0) / totalTasks
-        );
-
-  const expectedPacePct =
-    totalTasks === 0
-      ? 0
-      : Math.round(
-          scopedTasks.reduce(
-            (acc, t) => acc + getExpectedProgress(t, simulatedDate),
-            0
-          ) / totalTasks
-        );
+  const readinessPct = weightedAverage(scopedTasks, (t) => t.progress);
+  const expectedPacePct = weightedAverage(scopedTasks, (t) =>
+    getExpectedProgress(t, simulatedDate)
+  );
 
   let completedCount = 0;
   let inProgressCount = 0;
@@ -829,19 +958,10 @@ export function computeDashboardMetrics(
   const departmentStats = allDeptNames.map((dept) => {
     const deptTasks = allTasks.filter((t) => t.department === dept);
     const total = deptTasks.length;
-    const avg =
-      total === 0
-        ? 0
-        : Math.round(deptTasks.reduce((s, t) => s + t.progress, 0) / total);
-    const exp =
-      total === 0
-        ? 0
-        : Math.round(
-            deptTasks.reduce(
-              (s, t) => s + getExpectedProgress(t, simulatedDate),
-              0
-            ) / total
-          );
+    const avg = weightedAverage(deptTasks, (t) => t.progress);
+    const exp = weightedAverage(deptTasks, (t) =>
+      getExpectedProgress(t, simulatedDate)
+    );
     const completed = deptTasks.filter(
       (t) => t.status === "Completed" || t.progress === 100
     ).length;
@@ -868,19 +988,10 @@ export function computeDashboardMetrics(
   const phaseStats = PMBOK_PHASES.map((phase) => {
     const phaseTasks = scopedTasks.filter((t) => t.phase === phase);
     const total = phaseTasks.length;
-    const avg =
-      total === 0
-        ? 0
-        : Math.round(phaseTasks.reduce((s, t) => s + t.progress, 0) / total);
-    const exp =
-      total === 0
-        ? 0
-        : Math.round(
-            phaseTasks.reduce(
-              (s, t) => s + getExpectedProgress(t, simulatedDate),
-              0
-            ) / total
-          );
+    const avg = weightedAverage(phaseTasks, (t) => t.progress);
+    const exp = weightedAverage(phaseTasks, (t) =>
+      getExpectedProgress(t, simulatedDate)
+    );
     const completed = phaseTasks.filter(
       (t) => t.status === "Completed" || t.progress === 100
     ).length;

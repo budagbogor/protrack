@@ -216,3 +216,115 @@ export function formatDependencyBadge(
   const lagText = lag === 0 ? "" : lag > 0 ? ` (+${lag}h)` : ` (${lag}h)`;
   return `${type} ← ${predecessorLabel}${lagText}`;
 }
+
+export interface BottleneckTaskRef {
+  id: string;
+  title: string;
+  department: string;
+  pic: string;
+  startDate: string;
+  deadline: string;
+  baselineDeadline?: string;
+  progress: number;
+  status: string;
+  dependencyType?: TaskDependencyType;
+  predecessorId?: string;
+}
+
+export interface CrossDepartmentBottleneck<T extends BottleneckTaskRef = BottleneckTaskRef> {
+  blockerTask: T;
+  impactedTasks: T[];
+  impactedDepartments: string[];
+  delayDays: number;
+  severity: "critical" | "warning";
+}
+
+function diffIsoDaysSimple(fromStr: string, toStr: string): number {
+  const from = Date.parse(`${fromStr}T00:00:00Z`);
+  const to = Date.parse(`${toStr}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.round((to - from) / (1000 * 60 * 60 * 24));
+}
+
+/**
+ * Mendeteksi tugas yang sedang terlambat / berisiko dan menahan laju tugas di departemen lain
+ * melalui rantai Predecessor (langsung maupun tidak langsung / transitif).
+ */
+export function detectCrossDepartmentBottlenecks<T extends BottleneckTaskRef>(
+  tasks: T[],
+  simulatedDate: string
+): CrossDepartmentBottleneck<T>[] {
+  const successorsByPred = new Map<string, T[]>();
+  for (const t of tasks) {
+    if (!t.dependencyType || t.dependencyType === "MANUAL" || !t.predecessorId) continue;
+    const list = successorsByPred.get(t.predecessorId) ?? [];
+    list.push(t);
+    successorsByPred.set(t.predecessorId, list);
+  }
+
+  const results: CrossDepartmentBottleneck<T>[] = [];
+
+  for (const task of tasks) {
+    if (task.progress >= 100 || task.status === "Completed") continue;
+
+    const overdueDays = simulatedDate > task.deadline ? diffIsoDaysSimple(task.deadline, simulatedDate) : 0;
+    const slipDays =
+      task.baselineDeadline && task.deadline > task.baselineDeadline
+        ? diffIsoDaysSimple(task.baselineDeadline, task.deadline)
+        : 0;
+    const delayDays = Math.max(overdueDays, slipDays);
+    const isDelayedOrRisk =
+      task.status === "Overdue" ||
+      task.status === "At Risk" ||
+      overdueDays > 0 ||
+      slipDays > 0;
+    if (!isDelayedOrRisk) continue;
+
+    // BFS ke seluruh successor (langsung & transitif)
+    const visited = new Set<string>([task.id]);
+    const queue: string[] = [task.id];
+    const impactedCrossDept: T[] = [];
+
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      const direct = successorsByPred.get(currentId) ?? [];
+      for (const succ of direct) {
+        if (visited.has(succ.id)) continue;
+        visited.add(succ.id);
+        queue.push(succ.id);
+        if (succ.department !== task.department && succ.progress < 100) {
+          impactedCrossDept.push(succ);
+        }
+      }
+    }
+
+    if (impactedCrossDept.length === 0) continue;
+
+    const impactedDepartments = Array.from(
+      new Set(impactedCrossDept.map((t) => t.department))
+    );
+    const severity: "critical" | "warning" =
+      task.status === "Overdue" || overdueDays > 0 || slipDays >= 3
+        ? "critical"
+        : "warning";
+
+    results.push({
+      blockerTask: task,
+      impactedTasks: impactedCrossDept,
+      impactedDepartments,
+      delayDays,
+      severity,
+    });
+  }
+
+  return results.sort((a, b) => {
+    if (a.severity !== b.severity) return a.severity === "critical" ? -1 : 1;
+    if (b.impactedDepartments.length !== a.impactedDepartments.length) {
+      return b.impactedDepartments.length - a.impactedDepartments.length;
+    }
+    if (b.impactedTasks.length !== a.impactedTasks.length) {
+      return b.impactedTasks.length - a.impactedTasks.length;
+    }
+    return b.delayDays - a.delayDays;
+  });
+}

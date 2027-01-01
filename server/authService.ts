@@ -2,9 +2,14 @@ import crypto from "crypto";
 import type { Request } from "express";
 import { getNeonPool } from "./neonRoutes.js";
 
-export type AppUserRole = "super_admin" | "admin" | "member";
+export type AppUserRole = "super_admin" | "admin" | "dept_lead" | "member";
 
-export const VALID_ROLES = new Set<AppUserRole>(["super_admin", "admin", "member"]);
+export const VALID_ROLES = new Set<AppUserRole>([
+  "super_admin",
+  "admin",
+  "dept_lead",
+  "member",
+]);
 export const SESSION_COOKIE_NAME = "lt_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -136,7 +141,9 @@ export function canActorManageRole(
   targetRole: AppUserRole
 ): boolean {
   if (actorRole === "super_admin") return true;
-  if (actorRole === "admin") return targetRole === "member";
+  if (actorRole === "admin") {
+    return targetRole === "dept_lead" || targetRole === "member";
+  }
   return false;
 }
 
@@ -371,10 +378,14 @@ export async function createAppUser(
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   const password = input.password;
+  const trimmedDept = (input.department || "").trim();
   if (!name) throw new Error("Nama lengkap wajib diisi.");
   if (!EMAIL_RE.test(email)) throw new Error("Format email tidak valid.");
   if (!password || password.length < 6) {
     throw new Error("Password / PIN sementara minimal 6 karakter.");
+  }
+  if (targetRole === "dept_lead" && !trimmedDept) {
+    throw new Error("Peran Kepala Divisi wajib memiliki Departemen / Divisi.");
   }
 
   const pool = getRequiredPool();
@@ -403,7 +414,7 @@ export async function createAppUser(
       email,
       name,
       targetRole,
-      (input.department || "").trim(),
+      trimmedDept,
       (input.phone || "").trim(),
       hash,
       actor.id,
@@ -469,6 +480,12 @@ export async function updateAppUser(
     throw err;
   }
 
+  const nextDepartment =
+    patch.department !== undefined ? patch.department.trim() : current.department;
+  if (nextRole === "dept_lead" && !nextDepartment) {
+    throw new Error("Peran Kepala Divisi wajib memiliki Departemen / Divisi.");
+  }
+
   const nextActive = typeof patch.isActive === "boolean" ? patch.isActive : current.is_active;
   if (
     currentRole === "super_admin" &&
@@ -513,7 +530,7 @@ export async function updateAppUser(
       targetId,
       patch.name?.trim() || current.name,
       nextRole,
-      patch.department !== undefined ? patch.department.trim() : current.department,
+      nextDepartment,
       patch.phone !== undefined ? patch.phone.trim() : current.phone,
       nextActive,
       nextHash,

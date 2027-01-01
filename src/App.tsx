@@ -78,9 +78,11 @@ import {
   Department,
   PmbokPhase,
   ProjectConfig,
+  ProjectKpi,
   ProjectWorkspace,
   ROLE_LABELS,
   RoleScope,
+  TaskAuditEntry,
   TaskComment,
   TaskStatus,
   TeamMember,
@@ -206,6 +208,9 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [updatingTask, setUpdatingTask] = useState<ActionTask | null>(null);
+  const [updatingTaskInitialTab, setUpdatingTaskInitialTab] = useState<
+    "progress" | "intervention" | "discussion" | "history"
+  >("progress");
   const [taskFormOpen, setTaskFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ActionTask | null>(null);
   const [deptModalOpen, setDeptModalOpen] = useState(false);
@@ -237,6 +242,9 @@ export default function App() {
   const isSuperAdmin = currentUser?.role === "super_admin";
   const isAdminOrAbove =
     currentUser?.role === "super_admin" || currentUser?.role === "admin";
+  const isDeptLead = currentUser?.role === "dept_lead";
+  const canPlanTasks = isAdminOrAbove || isDeptLead;
+  const lockedDept = isDeptLead ? (currentUser?.department || "").trim() : "";
   const activeActorName = currentUser?.name || "Manajemen / PMO";
 
   const teamMembers: TeamMember[] = activeProject.teamMembers || [];
@@ -785,6 +793,22 @@ export default function App() {
       .toTimeString()
       .slice(0, 5)}`;
 
+    const appendAuditEntry = (
+      existing: ActionTask,
+      action: string,
+      detail: string
+    ): TaskAuditEntry[] => {
+      const entry: TaskAuditEntry = {
+        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowStamp,
+        actorName: activeActorName,
+        actorRole: activeActorRole,
+        action,
+        detail,
+      };
+      return [entry, ...(existing.auditTrail || [])].slice(0, 50);
+    };
+
     setTasks((prev) =>
       recalculateDependentTasks(
         prev.map((t) => {
@@ -800,6 +824,7 @@ export default function App() {
           };
           const nextStart = payload.startDate || t.startDate;
           const nextDeadline = payload.deadline || t.deadline;
+          const dateChanged = nextStart !== t.startDate || nextDeadline !== t.deadline;
           return {
             ...t,
             progress: payload.progress,
@@ -813,13 +838,265 @@ export default function App() {
             lastUpdatedBy: payload.updatedBy,
             lastUpdatedAt: nowStamp,
             logs: [newLog, ...t.logs],
+            auditTrail: dateChanged
+              ? appendAuditEntry(
+                  t,
+                  "Ubah Jadwal",
+                  `Jadwal berubah dari ${t.startDate}–${t.deadline} menjadi ${nextStart}–${nextDeadline}.`
+                )
+              : t.auditTrail,
           };
         }),
         projectConfig.workdays
       )
     );
     setUpdatingTask(null);
+    setUpdatingTaskInitialTab("progress");
     showToast(`Realisasi & jadwal ${taskId} diperbarui (${payload.progress}%).`);
+  };
+
+  const makeAuditEntry = (action: string, detail: string): TaskAuditEntry => ({
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`,
+    actorName: activeActorName,
+    actorRole: activeActorRole,
+    action,
+    detail,
+  });
+
+  const handleUpdateSharedGoal = (goal: string) => {
+    setProjectConfig((prev) => ({ ...prev, sharedGoal: goal }));
+    showToast("Tujuan bersama proyek diperbarui.");
+  };
+
+  const handleSaveKpis = (nextKpis: ProjectKpi[]) => {
+    setProjectConfig((prev) => ({ ...prev, kpis: nextKpis }));
+    showToast("Target KPI proyek disimpan ke Neon DB.");
+  };
+
+  const handleApproveTask = (
+    taskId: string,
+    decision: "approved" | "revision_requested" | "pending_approval",
+    note?: string
+  ) => {
+    const nowStamp = `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`;
+    const targetTask = tasks.find((t) => t.id === taskId);
+    const label =
+      decision === "approved"
+        ? "Disetujui"
+        : decision === "revision_requested"
+        ? "Minta Revisi"
+        : "Ajukan Review";
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              approvalStatus: decision,
+              approvalNote: decision === "revision_requested" ? note : undefined,
+              approvedBy: decision === "approved" ? activeActorName : t.approvedBy,
+              approvedAt: decision === "approved" ? nowStamp : t.approvedAt,
+              auditTrail: [
+                makeAuditEntry(label, note || `Status persetujuan diubah ke ${label}.`),
+                ...(t.auditTrail || []),
+              ].slice(0, 50),
+            }
+          : t
+      )
+    );
+    if (targetTask) {
+      handlePushNotification({
+        severity: decision === "revision_requested" ? "warning" : "info",
+        recipientName: targetTask.pic,
+        department: targetTask.department,
+        taskIds: [taskId],
+        title: `${label}: ${targetTask.id}`,
+        message: note || `Rencana kerja "${targetTask.title}" berstatus ${label} oleh ${activeActorName}.`,
+        channels: ["in-app"],
+      });
+    }
+    showToast(`Status persetujuan ${taskId}: ${label}.`);
+  };
+
+  const handleIssueIntervention = (
+    taskId: string,
+    payload: { level: "attention" | "red_flag"; directive: string; notifyTeam: boolean }
+  ) => {
+    const nowStamp = `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`;
+    const targetTask = tasks.find((t) => t.id === taskId);
+    const levelLabel = payload.level === "red_flag" ? "Red Flag Kritis" : "Perhatian Leader";
+    const nextIntervention = {
+      active: true,
+      level: payload.level,
+      directive: payload.directive,
+      requestedBy: activeActorName,
+      requestedAt: nowStamp,
+      recoveryPlan: targetTask?.intervention?.recoveryPlan,
+      recoveryTargetDate: targetTask?.intervention?.recoveryTargetDate,
+      recoverySubmittedBy: targetTask?.intervention?.recoverySubmittedBy,
+      recoverySubmittedAt: targetTask?.intervention?.recoverySubmittedAt,
+    };
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              intervention: nextIntervention,
+              auditTrail: [
+                makeAuditEntry(`Intervensi (${levelLabel})`, payload.directive),
+                ...(t.auditTrail || []),
+              ].slice(0, 50),
+            }
+          : t
+      )
+    );
+    setUpdatingTask((curr) =>
+      curr && curr.id === taskId
+        ? {
+            ...curr,
+            intervention: nextIntervention,
+            auditTrail: [
+              makeAuditEntry(`Intervensi (${levelLabel})`, payload.directive),
+              ...(curr.auditTrail || []),
+            ].slice(0, 50),
+          }
+        : curr
+    );
+
+    if (targetTask && payload.notifyTeam) {
+      const picMember = teamMembers.find(
+        (m) => m.name.trim().toLowerCase() === targetTask.pic.trim().toLowerCase()
+      );
+      const channels: TeamNotification["channels"] = ["in-app", "browser"];
+      if (picMember?.email) channels.push("email");
+      if (picMember?.phone) channels.push("whatsapp");
+
+      handlePushNotification({
+        severity: payload.level === "red_flag" ? "critical" : "warning",
+        recipientName: targetTask.pic,
+        recipientEmail: picMember?.email,
+        recipientPhone: picMember?.phone,
+        department: targetTask.department,
+        taskIds: [taskId],
+        title: `[${levelLabel}] ${targetTask.title}`,
+        message: `${activeActorName}: ${payload.directive}`,
+        channels,
+      });
+
+      // Best-effort auto dispatch via Resend / Fonnte if configured & contact exists
+      if (isAdminOrAbove && picMember?.email) {
+        void fetch("/api/email/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: picMember.email,
+            recipientName: targetTask.pic,
+            department: targetTask.department,
+            projectTitle: projectConfig.projectTitle,
+            urgency: payload.level === "red_flag" ? "Kritis" : "Peringatan",
+            title: `[${levelLabel}] Arahan Intervensi — ${targetTask.title}`,
+            message: `${activeActorName} memberikan arahan intervensi pada tugas ${targetTask.id} (${targetTask.title}):\n\n${payload.directive}\n\nMohon segera masuk ke LaunchTrack untuk memperbarui progres & mengisi Recovery Plan.`,
+          }),
+        }).catch(() => {});
+      }
+      if (isAdminOrAbove && picMember?.phone) {
+        void fetch("/api/whatsapp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            target: picMember.phone,
+            recipientName: targetTask.pic,
+            department: targetTask.department,
+            projectTitle: projectConfig.projectTitle,
+            urgency: payload.level === "red_flag" ? "Kritis" : "Peringatan",
+            title: `[${levelLabel}] ${targetTask.title}`,
+            message: `Arahan intervensi dari ${activeActorName} (${targetTask.id}): ${payload.directive}. Mohon segera update progres & isi Recovery Plan di LaunchTrack.`,
+          }),
+        }).catch(() => {});
+      }
+    }
+
+    showToast(`Intervensi ${levelLabel} dikirim untuk ${taskId}.`);
+  };
+
+  const handleSubmitRecoveryPlan = (
+    taskId: string,
+    payload: { recoveryPlan: string; recoveryTargetDate: string }
+  ) => {
+    const nowStamp = `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`;
+    const targetTask = tasks.find((t) => t.id === taskId);
+    const nextIntervention = {
+      active: targetTask?.intervention?.active ?? true,
+      level: targetTask?.intervention?.level ?? ("attention" as const),
+      directive:
+        targetTask?.intervention?.directive || "Rencana pemulihan diajukan secara proaktif.",
+      requestedBy: targetTask?.intervention?.requestedBy || activeActorName,
+      requestedAt: targetTask?.intervention?.requestedAt || nowStamp,
+      recoveryPlan: payload.recoveryPlan,
+      recoveryTargetDate: payload.recoveryTargetDate,
+      recoverySubmittedBy: activeActorName,
+      recoverySubmittedAt: nowStamp,
+    };
+    const audit = makeAuditEntry(
+      "Recovery Plan",
+      `${payload.recoveryPlan} (Target: ${payload.recoveryTargetDate})`
+    );
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              intervention: nextIntervention,
+              auditTrail: [audit, ...(t.auditTrail || [])].slice(0, 50),
+            }
+          : t
+      )
+    );
+    setUpdatingTask((curr) =>
+      curr && curr.id === taskId
+        ? {
+            ...curr,
+            intervention: nextIntervention,
+            auditTrail: [audit, ...(curr.auditTrail || [])].slice(0, 50),
+          }
+        : curr
+    );
+    showToast(`Recovery Plan untuk ${taskId} berhasil disimpan.`);
+  };
+
+  const handleResolveIntervention = (taskId: string) => {
+    const nowStamp = `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`;
+    const audit = makeAuditEntry("Intervensi Selesai", "Isu intervensi dinyatakan selesai.");
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId || !t.intervention) return t;
+        return {
+          ...t,
+          intervention: {
+            ...t.intervention,
+            active: false,
+            resolvedAt: nowStamp,
+            resolvedBy: activeActorName,
+          },
+          auditTrail: [audit, ...(t.auditTrail || [])].slice(0, 50),
+        };
+      })
+    );
+    setUpdatingTask((curr) =>
+      curr && curr.id === taskId && curr.intervention
+        ? {
+            ...curr,
+            intervention: {
+              ...curr.intervention,
+              active: false,
+              resolvedAt: nowStamp,
+              resolvedBy: activeActorName,
+            },
+            auditTrail: [audit, ...(curr.auditTrail || [])].slice(0, 50),
+          }
+        : curr
+    );
+    showToast(`Intervensi ${taskId} telah diselesaikan.`);
   };
 
   const handleAddTaskComment = (
@@ -931,10 +1208,14 @@ export default function App() {
         return {
           ...t,
           pic: cleanPic,
-          lastUpdatedBy: "Agen AI Manajer",
+          lastUpdatedBy: activeActorName,
           lastUpdatedAt: nowStamp,
           lastUpdateNote: newLog.note,
           logs: [newLog, ...t.logs],
+          auditTrail: [
+            makeAuditEntry("Realokasi PIC", `PIC diubah dari "${oldPic}" ke "${cleanPic}".`),
+            ...(t.auditTrail || []),
+          ].slice(0, 50),
         };
       })
     );
@@ -1031,9 +1312,17 @@ export default function App() {
       .slice(0, 5)}`;
 
     if (existingId) {
+      const targetExisting = tasks.find((t) => t.id === existingId);
+      if (isDeptLead && lockedDept && targetExisting && targetExisting.department !== lockedDept) {
+        showToast("Kepala Divisi hanya dapat mengubah rencana divisinya sendiri.", "error");
+        return;
+      }
       if (data.department !== ALL_TEAM_DEPARTMENT && !departments.includes(data.department)) {
         setDepartments((prev) => [...prev, data.department]);
       }
+      const nextApproval = isDeptLead
+        ? "pending_approval"
+        : targetExisting?.approvalStatus || "approved";
       setTasks((prev) =>
         recalculateDependentTasks(
           prev.map((t) =>
@@ -1041,7 +1330,16 @@ export default function App() {
               ? {
                   ...t,
                   ...data,
+                  department: isDeptLead && lockedDept ? lockedDept : data.department,
+                  approvalStatus: nextApproval,
                   lastUpdatedAt: nowStamp,
+                  auditTrail: [
+                    makeAuditEntry(
+                      "Edit Rencana",
+                      `Detail/jadwal diubah (${data.startDate} – ${data.deadline}, Bobot ${data.weight || 1}x).`
+                    ),
+                    ...(t.auditTrail || []),
+                  ].slice(0, 50),
                 }
               : t
           ),
@@ -1058,13 +1356,24 @@ export default function App() {
       const destStamp = `${destProject.simulatedDate || simulatedDate} ${new Date()
         .toTimeString()
         .slice(0, 5)}`;
-      const newId = generateUniqueTaskId(data.department, destProject.tasks);
+      const effectiveDept = isDeptLead && lockedDept ? lockedDept : data.department;
+      const newId = generateUniqueTaskId(effectiveDept, destProject.tasks);
       const newTask: ActionTask = {
         ...data,
+        department: effectiveDept,
+        approvalStatus: isDeptLead ? "pending_approval" : "approved",
         id: newId,
         baselineStartDate: data.baselineStartDate || data.startDate,
         baselineDeadline: data.baselineDeadline || data.deadline,
         comments: [],
+        auditTrail: [
+          makeAuditEntry(
+            isDeptLead ? "Usulan Rencana" : "Rencana Baru",
+            isDeptLead
+              ? `Diajukan Kepala Divisi ${effectiveDept} untuk ditinjau Project Leader.`
+              : `Dibuat oleh ${activeActorName} (${activeActorRole}).`
+          ),
+        ],
         lastUpdatedBy: activeActorName !== "Manajemen / PMO" ? activeActorName : data.pic,
         lastUpdatedAt: destStamp,
         logs: [],
@@ -1703,13 +2012,15 @@ export default function App() {
 
               <span className="hidden sm:block h-5 w-px bg-slate-200" aria-hidden="true" />
 
-              {isAdminOrAbove && (
+              {canPlanTasks && (
                 <button
                   type="button"
                   disabled={isPlaceholderProject}
                   title={
                     isPlaceholderProject
                       ? "Buat proyek utama terlebih dahulu melalui Mulai Project Baru"
+                      : isDeptLead
+                      ? `Tambah usulan rencana divisi ${lockedDept}`
                       : "Tambah rencana kerja baru"
                   }
                   onClick={openAddTaskModal}
@@ -1744,6 +2055,8 @@ export default function App() {
                         ? "bg-purple-50 text-purple-700 border-purple-200"
                         : currentUser.role === "admin"
                         ? "bg-blue-50 text-blue-700 border-blue-200"
+                        : currentUser.role === "dept_lead"
+                        ? "bg-teal-50 text-teal-700 border-teal-200"
                         : "bg-slate-100 text-slate-600 border-slate-200"
                     }`}
                   >
@@ -1816,16 +2129,32 @@ export default function App() {
             <ExecutiveDashboard
               metrics={metrics}
               tasks={tasks}
+              departments={departments}
               activeScope={activeScope}
               simulatedDate={simulatedDate}
               projectConfig={projectConfig}
+              canManageSharedKpi={isAdminOrAbove}
+              editableKpiDepartment={lockedDept}
+              onUpdateSharedGoal={isAdminOrAbove ? handleUpdateSharedGoal : undefined}
+              onSaveKpis={canPlanTasks ? handleSaveKpis : undefined}
+              onOpenInterventionModal={
+                isAdminOrAbove
+                  ? (task) => {
+                      setUpdatingTaskInitialTab("intervention");
+                      setUpdatingTask(task);
+                    }
+                  : undefined
+              }
               onSelectDepartment={(dept: Department) => setActiveScope(dept)}
               onSelectPhase={(phase: PmbokPhase) => {
                 setPhaseFilter(phase);
                 setTrackerMode("table");
                 setActiveView("tracker");
               }}
-              onOpenUpdateModal={(task) => setUpdatingTask(task)}
+              onOpenUpdateModal={(task) => {
+                setUpdatingTaskInitialTab("progress");
+                setUpdatingTask(task);
+              }}
               onNavigateView={(v) => setActiveView(v)}
             />
           )}
@@ -1845,12 +2174,22 @@ export default function App() {
                   setEditingTask(task);
                   setTaskFormOpen(true);
                 }}
-                onOpenUpdateModal={(task) => setUpdatingTask(task)}
+                onOpenUpdateModal={(task) => {
+                  setUpdatingTaskInitialTab("progress");
+                  setUpdatingTask(task);
+                }}
                 onQuickProgressChange={handleQuickProgressChange}
                 onDeleteTask={handleDeleteTask}
-                onLockBaseline={handleLockBaseline}
-                canManageTasks={isAdminOrAbove}
+                onLockBaseline={isAdminOrAbove ? handleLockBaseline : undefined}
+                canManageTasks={canPlanTasks}
+                isLeader={isAdminOrAbove}
+                lockedDepartment={lockedDept}
                 hasActiveProject={!isPlaceholderProject}
+                onApproveTask={handleApproveTask}
+                onOpenInterventionModal={(task) => {
+                  setUpdatingTaskInitialTab("intervention");
+                  setUpdatingTask(task);
+                }}
                 onSwitchToTimeline={() => setTrackerMode("gantt")}
               />
             ) : (
@@ -1978,8 +2317,16 @@ export default function App() {
         currentActorRole={activeActorRole}
         teamMembers={teamMembers}
         workdaysMode={projectConfig.workdays}
+        initialTab={updatingTaskInitialTab}
+        canIssueIntervention={isAdminOrAbove}
+        onIssueIntervention={handleIssueIntervention}
+        onSubmitRecoveryPlan={handleSubmitRecoveryPlan}
+        onResolveIntervention={handleResolveIntervention}
         onAddComment={handleAddTaskComment}
-        onClose={() => setUpdatingTask(null)}
+        onClose={() => {
+          setUpdatingTask(null);
+          setUpdatingTaskInitialTab("progress");
+        }}
         onSave={handleSaveProgress}
       />
 
@@ -1992,9 +2339,10 @@ export default function App() {
         departments={departments}
         teamMembers={teamMembers}
         defaultDepartment={
-          activeScope === "ALL" ? departments[0] || "Operation" : activeScope
+          lockedDept || (activeScope === "ALL" ? departments[0] || "Operation" : activeScope)
         }
         projectConfig={projectConfig}
+        lockedDepartment={lockedDept}
         onQuickAddDepartment={handleAddDepartment}
         onQuickAddMember={handleAddMember}
         onClose={() => {

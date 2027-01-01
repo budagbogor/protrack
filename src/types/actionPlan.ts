@@ -102,11 +102,60 @@ export interface TeamNotification {
   channels: Array<"in-app" | "browser" | "whatsapp" | "email" | "webhook">;
 }
 
+export interface ProjectKpi {
+  id: string;
+  title: string;
+  scope: "SHARED" | Department;
+  metricUnit: string;
+  targetValue: number;
+  currentValue: number;
+  ownerName?: string;
+  notes?: string;
+}
+
+export type TaskApprovalStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "revision_requested";
+
+export const APPROVAL_STATUS_LABELS: Record<TaskApprovalStatus, string> = {
+  draft: "Draft",
+  pending_approval: "Menunggu Review",
+  approved: "Disetujui",
+  revision_requested: "Perlu Revisi",
+};
+
+export interface TaskIntervention {
+  active: boolean;
+  level: "attention" | "red_flag";
+  directive: string;
+  requestedBy: string;
+  requestedAt: string;
+  recoveryPlan?: string;
+  recoveryTargetDate?: string;
+  recoverySubmittedBy?: string;
+  recoverySubmittedAt?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+export interface TaskAuditEntry {
+  id: string;
+  timestamp: string;
+  actorName: string;
+  actorRole?: string;
+  action: string;
+  detail: string;
+}
+
 export interface ProjectConfig {
   projectTitle: string;
   projectCode: string;
   programPeriodLabel: string;
   projectDescription: string;
+  sharedGoal?: string;
+  kpis?: ProjectKpi[];
   projectLead: string;
   projectLeadContact: string;
   sponsorName: string;
@@ -149,6 +198,14 @@ export interface ActionTask {
   dependencyType?: TaskDependencyType;
   predecessorId?: string;
   dependencyLagDays?: number;
+  weight?: number; // 1 - 10 (default 1)
+  kpiId?: string;
+  approvalStatus?: TaskApprovalStatus;
+  approvalNote?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  intervention?: TaskIntervention;
+  auditTrail?: TaskAuditEntry[];
   progress: number; // 0 - 100
   status: TaskStatus;
   priority: TaskPriority;
@@ -289,7 +346,7 @@ export type AppView =
   | "system-settings"
   | "guide";
 
-export type AppUserRole = "super_admin" | "admin" | "member";
+export type AppUserRole = "super_admin" | "admin" | "dept_lead" | "member";
 
 export interface AppSessionUser {
   id: string;
@@ -307,6 +364,7 @@ export interface AppSessionUser {
 export const ROLE_LABELS: Record<AppUserRole, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
+  dept_lead: "Kepala Divisi",
   member: "Member",
 };
 

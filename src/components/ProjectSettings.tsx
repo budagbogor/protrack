@@ -134,6 +134,7 @@ export function ProjectSettings({
       programPeriodLabel:
         form.programPeriodLabel.trim() || DEFAULT_PROJECT_CONFIG.programPeriodLabel,
       projectDescription: form.projectDescription.trim(),
+      sharedGoal: (form.sharedGoal || "").trim(),
       projectLead: form.projectLead.trim(),
       projectLeadContact: form.projectLeadContact.trim(),
       sponsorName: form.sponsorName.trim() || DEFAULT_PROJECT_CONFIG.sponsorName,
@@ -280,6 +281,23 @@ export function ProjectSettings({
               onChange={(e) => updateField("projectDescription", e.target.value)}
               placeholder="Sasaran utama dan batasan ruang lingkup proyek"
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+            />
+          </div>
+
+          <div className="sm:col-span-4">
+            <label
+              htmlFor="cfg-shared-goal"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              Tujuan Bersama (Shared Goal / KPI Utama Lintas Divisi)
+            </label>
+            <input
+              id="cfg-shared-goal"
+              type="text"
+              value={form.sharedGoal || ""}
+              onChange={(e) => updateField("sharedGoal", e.target.value)}
+              placeholder="Contoh: 100% kesiapan Go-Live tepat waktu & 500 pelanggan pertama di kuartal berjalan"
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600"
             />
           </div>
         </div>
