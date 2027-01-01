@@ -22,6 +22,44 @@ interface KpiEditDraft {
   metricUnit: string;
 }
 
+const KPI_UNIT_SUGGESTIONS = [
+  "%",
+  "unit",
+  "leads",
+  "pelanggan",
+  "outlet",
+  "SKU",
+  "dokumen",
+  "Rp Juta",
+  "orang",
+  "hari",
+];
+
+function getPctColorClasses(pct: number): { bar: string; badge: string } {
+  if (pct >= 90) {
+    return {
+      bar: "bg-emerald-600",
+      badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    };
+  }
+  if (pct >= 60) {
+    return {
+      bar: "bg-blue-600",
+      badge: "bg-blue-50 text-blue-700 border-blue-200",
+    };
+  }
+  if (pct >= 30) {
+    return {
+      bar: "bg-amber-500",
+      badge: "bg-amber-50 text-amber-800 border-amber-200",
+    };
+  }
+  return {
+    bar: "bg-red-500",
+    badge: "bg-red-50 text-red-700 border-red-200",
+  };
+}
+
 export function KpiAlignmentPanel({
   sharedGoal = "",
   kpis = [],
@@ -57,6 +95,21 @@ export function KpiAlignmentPanel({
   });
 
   const overview = useMemo(() => computeKpiOverview(kpis, tasks), [kpis, tasks]);
+
+  const newPreviewPct = useMemo(
+    () =>
+      computeKpiProgressPct({
+        id: "preview-new",
+        title: "",
+        scope: "SHARED",
+        metricUnit: newUnit.trim() || "%",
+        targetValue: Math.max(1, Number(newTarget) || 1),
+        currentValue: Math.max(0, Number(newCurrent) || 0),
+      }),
+    [newCurrent, newTarget, newUnit]
+  );
+
+  const newPreviewColors = getPctColorClasses(newPreviewPct);
 
   const canEditKpi = (kpi: ProjectKpi) => {
     if (canManageSharedKpi) return true;
@@ -149,17 +202,19 @@ export function KpiAlignmentPanel({
   };
 
   const renderKpiRow = (kpi: ProjectKpi, idx: number) => {
+    const isEditing = updatingId === kpi.id;
     const pct = computeKpiProgressPct(kpi);
+    const editPreviewPct = isEditing
+      ? computeKpiProgressPct({
+          ...kpi,
+          currentValue: Math.max(0, Number(editDraft.currentValue) || 0),
+          targetValue: Math.max(1, Number(editDraft.targetValue) || 1),
+        })
+      : pct;
+    const displayPct = isEditing ? editPreviewPct : pct;
     const linkedCount = overview.linkedTaskCountByKpi[kpi.id] || 0;
     const editable = canEditKpi(kpi);
-    const barColor =
-      pct >= 90
-        ? "bg-emerald-600"
-        : pct >= 60
-        ? "bg-blue-600"
-        : pct >= 30
-        ? "bg-amber-500"
-        : "bg-red-500";
+    const { bar: barColor, badge: badgeColor } = getPctColorClasses(displayPct);
 
     return (
       <div
@@ -196,7 +251,7 @@ export function KpiAlignmentPanel({
 
           <div className="flex items-center gap-1 shrink-0">
             <span className="font-mono text-sm font-bold text-slate-900 tabular-nums mr-1">
-              {pct}%
+              {displayPct}%
             </span>
             {editable && onSaveKpis && updatingId !== kpi.id && (
               <button
@@ -223,7 +278,7 @@ export function KpiAlignmentPanel({
 
         <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
           <div
-            style={{ width: `${pct}%` }}
+            style={{ width: `${displayPct}%` }}
             className={`h-full ${barColor} transition-all duration-300`}
           />
         </div>
@@ -309,14 +364,21 @@ export function KpiAlignmentPanel({
                 </label>
                 <input
                   type="text"
+                  list="kpi-unit-suggestions"
                   value={editDraft.metricUnit}
                   onChange={(e) =>
                     setEditDraft((prev) => ({ ...prev, metricUnit: e.target.value }))
                   }
-                  placeholder="%"
-                  className="w-16 h-7 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none"
+                  placeholder="% / unit"
+                  aria-label="Satuan KPI"
+                  className="w-20 h-7 px-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none"
                 />
               </div>
+              <span
+                className={`inline-flex items-center h-7 px-2 rounded-md border text-[11px] font-mono font-bold tabular-nums ${badgeColor}`}
+              >
+                → {editPreviewPct}%
+              </span>
               <div className="flex items-center gap-1 ml-auto">
                 <button
                   type="button"
@@ -352,6 +414,11 @@ export function KpiAlignmentPanel({
       aria-label="Tujuan Bersama dan KPI Proyek"
       className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-5"
     >
+      <datalist id="kpi-unit-suggestions">
+        {KPI_UNIT_SUGGESTIONS.map((unit) => (
+          <option key={unit} value={unit} />
+        ))}
+      </datalist>
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-slate-100 pb-4">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -483,7 +550,7 @@ export function KpiAlignmentPanel({
                 className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
               />
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Cakupan
               </label>
@@ -533,47 +600,68 @@ export function KpiAlignmentPanel({
                 className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
               />
             </div>
-            <div className="sm:col-span-1">
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Satuan
               </label>
               <input
                 type="text"
+                list="kpi-unit-suggestions"
                 value={newUnit}
                 onChange={(e) => setNewUnit(e.target.value)}
-                placeholder="%"
+                placeholder="% / unit"
                 aria-label="Satuan KPI"
-                className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg"
+                className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setShowAddForm(false);
-                setJustAddedHint(null);
-              }}
-              className="px-3 h-8 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              disabled={!newTitle.trim()}
-              onClick={() => addKpiEntry(false)}
-              className="px-3 h-8 text-xs font-semibold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 rounded-lg cursor-pointer disabled:opacity-50"
-            >
-              Simpan &amp; Tutup
-            </button>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 px-3.5 h-8 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Simpan &amp; Tambah Lagi</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono font-semibold tabular-nums ${newPreviewColors.badge}`}
+              >
+                <span className="w-14 h-1.5 bg-white/80 rounded-full overflow-hidden border border-black/5">
+                  <span
+                    style={{ width: `${newPreviewPct}%` }}
+                    className={`block h-full ${newPreviewColors.bar} transition-all duration-200`}
+                  />
+                </span>
+                <span>
+                  Preview otomatis: {Math.max(0, Number(newCurrent) || 0)} /{" "}
+                  {Math.max(1, Number(newTarget) || 1)} {newUnit.trim() || "%"} →{" "}
+                  {newPreviewPct}%
+                </span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddForm(false);
+                  setJustAddedHint(null);
+                }}
+                className="px-3 h-8 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!newTitle.trim()}
+                onClick={() => addKpiEntry(false)}
+                className="px-3 h-8 text-xs font-semibold text-indigo-700 bg-white border border-indigo-300 hover:bg-indigo-50 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                Simpan &amp; Tutup
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 px-3.5 h-8 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Simpan &amp; Tambah Lagi</span>
+              </button>
+            </div>
           </div>
         </form>
       )}
