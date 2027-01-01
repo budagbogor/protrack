@@ -6,16 +6,21 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Flag,
   FolderPlus,
+  GitBranch,
+  Link2,
   Mail,
   MessageCircle,
   Plus,
   Settings,
+  Shield,
   ShieldCheck,
-  UserCheck,
+  Target,
   Users,
 } from "lucide-react";
 import {
+  APPROVAL_STATUS_LABELS,
   PMBOK_PHASES,
   STATUS_COLORS,
   STATUS_LABELS,
@@ -30,42 +35,92 @@ interface UserGuideProps {
   onGoToView: (view: "dashboard" | "tracker" | "members" | "ai" | "settings") => void;
 }
 
+type GuideTab = "schedule" | "governance" | "resend" | "fonnte" | "autopilot";
+
 const SIMPLE_PHASE_INFO: Record<(typeof PMBOK_PHASES)[number], string> = {
-  Inisiasi: "Mulai proyek: tentukan tujuan, tim, dan target utama.",
-  Perencanaan: "Buat rencana: susun jadwal, biaya, dan daftar pekerjaan.",
-  Eksekusi: "Kerjakan: jalankan semua tugas sesuai rencana.",
-  "Pemantauan & Pengendalian": "Cek & kawal: uji hasil, pantau progres, dan tangani kendala.",
-  Penutupan: "Selesaikan: serah terima hasil dan siap dipakai (Go-Live).",
+  Inisiasi: "Mulai proyek: tentukan tujuan bersama, tim, dan target utama.",
+  Perencanaan: "Buat rencana: susun jadwal, Predecessor, bobot, dan KPI divisi.",
+  Eksekusi: "Kerjakan: jalankan tugas sesuai urutan jadwal dan kolaborasi divisi.",
+  "Pemantauan & Pengendalian":
+    "Cek & kawal: pantau bottleneck lintas divisi, progres, dan intervensi.",
+  Penutupan: "Selesaikan: serah terima hasil akhir dan siap dipakai (Go-Live).",
 };
+
+const ROLE_CARDS = [
+  {
+    role: "Super Admin",
+    badge: "bg-purple-50 text-purple-700 border-purple-200",
+    summary: "Akses penuh sistem, keamanan, dan kredensial global.",
+    points: [
+      "Atur AI Vault, Email (Resend) & WA (Fonnte) terenkripsi di menu Pengaturan.",
+      "Kelola akun semua peran (termasuk Admin & hapus akun).",
+      "Akses reset seluruh data & seluruh fungsi Project Leader.",
+    ],
+  },
+  {
+    role: "Admin (Project Leader)",
+    badge: "bg-blue-50 text-blue-700 border-blue-200",
+    summary: "Pengendali utama proyek, KPI bersama, review, dan intervensi.",
+    points: [
+      "Buat/hapus proyek, kunci Baseline, & tetapkan Tujuan/KPI Bersama.",
+      "Setujui atau Minta Revisi usulan rencana dari tiap Kepala Divisi.",
+      "Kirim Intervensi / Red Flag, kelola akun Kepala Divisi & Member.",
+    ],
+  },
+  {
+    role: "Kepala Divisi",
+    badge: "bg-teal-50 text-teal-700 border-teal-200",
+    summary: "Menyusun rencana & KPI khusus divisinya sendiri.",
+    points: [
+      "Tambah/edit rencana kerja & KPI khusus divisinya (terkunci ke divisinya).",
+      "Lihat divisi lain secara read-only (termasuk pasang Predecessor lintas divisi).",
+      "Usulan rencana otomatis berstatus Menunggu Review hingga disahkan Leader.",
+    ],
+  },
+  {
+    role: "Member",
+    badge: "bg-slate-100 text-slate-700 border-slate-200",
+    summary: "Pelaksana lapangan yang memperbarui progres & diskusi.",
+    points: [
+      "Perbarui progres (%), status, catatan, dan kendala harian.",
+      "Kirim tanggapan, saran, atau eskalasi di tab Diskusi & Saran.",
+      "Isi Rencana Pemulihan (Recovery Plan) saat diminta Leader.",
+    ],
+  },
+];
 
 const FAQS = [
   {
-    q: "Bagaimana cara membuat proyek baru?",
-    a: "Klik tombol biru \"Mulai Project Baru\" di menu kiri atas. Ikuti 3 langkah singkat: isi data proyek, masukkan daftar kegiatan & target, lalu klik \"Mulai Project & Pantau\". Anda juga bisa memakai template siap pakai atau mulai dari kosong.",
+    q: "Mengapa tombol '+ Tambah Rencana' tidak bisa diklik?",
+    a: "Setiap rencana kerja wajib terikat pada satu Proyek Utama (kalender, divisi, PIC, dan daftar Predecessor). Saat belum ada proyek, tombol otomatis nonaktif — buat proyek utama terlebih dahulu lewat tombol biru 'Mulai Project Baru' di sidebar kiri atas.",
   },
   {
-    q: "Bagaimana cara pindah atau menghapus proyek?",
-    a: "Gunakan dropdown \"Project Aktif\" di menu kiri atas untuk berpindah antar proyek. Semua proyek punya data dan jadwal masing-masing. Untuk menghapus proyek, klik tombol \"Hapus\" kecil di sebelah kanan dropdown (minimal tersisa 1 proyek).",
+    q: "Bagaimana cara kerja peran Kepala Divisi dan alur persetujuan rencana?",
+    a: "Buat akun berperan 'Kepala Divisi' (wajib memilih 1 Departemen/Divisi) di menu Pengaturan → Pengguna & Akses atau Member Proyek. Kepala Divisi bebas menyusun rencana divisinya sendiri; otomatis berstatus 'Menunggu Review'. Project Leader lalu mengklik badge 'Menunggu Review' di Rencana Kerja untuk memilih 'Setujui' atau 'Minta Revisi' beserta catatan alasan.",
   },
   {
-    q: "Di mana data saya disimpan? Apakah aman kalau halaman ditutup?",
-    a: "Seluruh data proyek, rencana kerja, komentar tim, baseline, PIC, dan notifikasi tersimpan otomatis di database cloud Neon Postgres (neondb). Anda juga dapat login lewat menu \"Akun / Neon DB\" untuk memisahkan workspace pribadi serta mengaktifkan sinkronisasi Realtime. Untuk cadangan offline, gunakan \"Ekspor Excel (.xlsx)\" dan \"Laporan PDF\".",
+    q: "Apa beda Finish-to-Start, Start-to-Start, Finish-to-Finish, Start-to-Finish, dan Manual?",
+    a: "Seperti di Microsoft Project: FS mulai setelah predecessor selesai; SS mulai bersama predecessor; FF selesai bersama predecessor; SF selesai saat predecessor mulai berjalan; Manual bebas diatur tanggalnya. Tersedia juga Lag/Lead (hari kerja), perhitungan libur nasional otomatis, pergeseran berjenjang (cascade), dan pencegahan siklus.",
   },
   {
-    q: "Bagaimana kalau saya salah hapus tugas?",
-    a: "Jangan panik! Setelah menghapus tugas, akan muncul notifikasi di pojok kanan bawah selama beberapa detik. Klik tombol \"Urungkan\" untuk mengembalikannya seperti semula.",
+    q: "Bagaimana mencatat aktivitas bersama lintas divisi tanpa hitung ganda di grafik?",
+    a: "Pilih 1 'Departemen Utama (Lead)' (atau pilih 'All Team (Seluruh Divisi)') lalu tandai chip 'Divisi Terlibat / Kolaborator' secara opsional. Tugas kolaborasi dan All Team tetap terlihat saat memfilter divisi terkait, namun grafik Capaian per Departemen tetap menghitung berdasarkan Lead saja sehingga tidak double-counting.",
   },
   {
-    q: "Bagaimana cara kerja Baseline dan diskusi tim?",
-    a: "Saat rencana kerja dibuat (atau saat menekan \"Kunci Baseline\"), jadwal awal tersimpan sebagai acuan. Anda bebas menyesuaikan tanggal mulai, durasi hari kerja (libur nasional otomatis dilewati), dan tenggat tanpa menghapus baseline. Setiap anggota tim dapat memberi tanggapan, saran, atau eskalasi di tab \"Diskusi & Saran\" pada detail tugas.",
+    q: "Bagaimana fungsi Tujuan Bersama, KPI Divisi, dan Bobot Tugas?",
+    a: "Di Ringkasan Eksekutif tersedia panel 'Tujuan Bersama & KPI Divisi'. Project Leader menetapkan Tujuan Bersama dan KPI Bersama/Divisi; Kepala Divisi dapat memperbarui capaian KPI divisinya. Setiap rencana juga punya 'Bobot Tugas (1–10)' dan tautan KPI sehingga tugas strategis memberi kontribusi lebih besar pada persentase kesiapan proyek.",
   },
   {
-    q: "Bagaimana cara mengaktifkan fitur Agen AI (Multi-Provider)?",
-    a: "Klik tombol \"AI Key\" di bagian kanan atas untuk memilih salah satu dari 7 provider (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama), mengatur Base URL, menempel API Key (dienkripsi AES-256-GCM write-only), memilih model via Fetch Model, dan menguji koneksi sebelum menyimpan. Anda juga dapat mengisi GEMINI_API_KEY langsung di file .env server agar berlaku global.",
+    q: "Bagaimana cara Leader melakukan intervensi jika ada divisi yang menghambat divisi lain?",
+    a: "Di Ringkasan Eksekutif, kartu merah 'Hambatan Lintas Divisi' otomatis menampilkan tugas terlambat/berisiko yang menahan laju divisi lain (termasuk badge 'Menahan N divisi' di Gantt). Klik tombol 'Intervensi' untuk membuka tab 'Intervensi & Pemulihan', kirim arahan Perhatian/Red Flag (opsional kirim otomatis Email/WA), dan minta PIC mengisi Recovery Plan. Semua terekam di Jejak Audit tab Riwayat.",
   },
   {
-    q: "Bagaimana cara kerja Email Otomatis (Resend), WhatsApp (Fonnte) & Autopilot?",
-    a: "Lengkapi alamat email dan no. WhatsApp tiap anggota tim di menu \"Member Proyek\". Isi RESEND_API_KEY (untuk email) dan/atau FONNTE_TOKEN (setelah scan QR nomor bot di dashboard fonnte.com) di file .env server. Di menu Analisis & Pengingat, klik tombol \"Resend / Email\" atau \"Fonnte / WA\" untuk Uji Kirim, Ambil Daftar Grup WA, menjalankan Simulasi Autopilot (Dry Run), atau mengirim langsung dari server. Riwayat kirim dan anti-spam 1x/hari tercatat di Neon DB.",
+    q: "Di mana mengatur API Key AI, Resend (Email), dan Fonnte (WhatsApp)?",
+    a: "Khusus Super Admin, seluruh kredensial kini dipusatkan di menu 'Pengaturan' (tab AI Provider & Model dan Email & WhatsApp Auto). Nilai disimpan terenkripsi AES-256-GCM write-only di Neon DB dan berlaku global untuk seluruh proyek serta server Vercel.",
+  },
+  {
+    q: "Bagaimana jika salah menghapus tugas atau ingin cadangan offline?",
+    a: "Segera setelah menghapus tugas, klik tombol 'Urungkan' di notifikasi pojok kanan bawah untuk memulihkannya. Untuk cadangan offline, gunakan 'Laporan PDF' atau 'Ekspor Excel (.xlsx)' di sidebar bawah maupun tab 'Cadangan & Reset Data' di menu Pengaturan.",
   },
 ];
 
@@ -77,37 +132,37 @@ export function UserGuide({
   onGoToView,
 }: UserGuideProps) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [setupTab, setSetupTab] = useState<"resend" | "fonnte" | "autopilot">("resend");
+  const [setupTab, setSetupTab] = useState<GuideTab>("schedule");
 
   const steps = [
     {
       num: "01",
-      title: "Buat Project Baru",
-      desc: "Klik tombol Mulai Project Baru di menu kiri. Isi nama proyek, penanggung jawab, tanggal mulai–selesai, dan pilih template kegiatan (atau mulai dari kosong).",
+      title: "Buat Project & Tujuan Bersama",
+      desc: "Klik Mulai Project Baru di sidebar kiri. Isi identitas, jadwal, mode hari kerja, divisi, lalu tetapkan Tujuan Bersama & KPI di Ringkasan Eksekutif.",
       icon: FolderPlus,
       actionLabel: "Mulai Project Baru",
       onAction: onOpenNewProject,
     },
     {
       num: "02",
-      title: "Isi Daftar Kegiatan & Target",
-      desc: "Tambahkan divisi jika perlu, lalu catat setiap pekerjaan lengkap dengan penanggung jawab (PIC), jadwal mulai–selesai, tahap proyek, dan tingkat prioritas.",
+      title: "Susun Rencana, Predecessor & Bobot",
+      desc: "Tiap divisi mengisi kegiatan lengkap dengan Lead/Kolaborator atau All Team, Predecessor (FS/SS/FF/SF/Manual), Bobot (1–10), dan tautan KPI.",
       icon: Plus,
-      actionLabel: "Tambah Kegiatan",
+      actionLabel: "Tambah Rencana",
       onAction: onOpenAddTask,
     },
     {
       num: "03",
-      title: "Update Progres Secara Rutin",
-      desc: "Pilih divisi Anda di menu atas, lalu geser angka progres (%) di tabel Rencana Kerja atau klik batang jadwal di Timeline Gantt untuk mencatat hasil dan kendala.",
-      icon: UserCheck,
+      title: "Review, Setujui & Pantau Progres",
+      desc: "Leader menyetujui usulan Kepala Divisi (Menunggu Review → Disetujui / Perlu Revisi). Tim rutin memperbarui progres (%) di tabel atau Timeline Gantt.",
+      icon: ShieldCheck,
       actionLabel: "Buka Rencana Kerja",
       onAction: () => onGoToView("tracker"),
     },
     {
       num: "04",
-      title: "Cek Risiko & Kirim Pengingat",
-      desc: "Buka menu Analisis & Pengingat agar Agen AI memantau deviasi jadwal, pergeseran baseline, dan diskusi tim. Kirim pengingat otomatis ke inbox PIC (Resend), WhatsApp PIC/Grup (Fonnte), maupun notifikasi in-app.",
+      title: "Tangani Bottleneck & Pengingat Otomatis",
+      desc: "Pantau kartu Hambatan Lintas Divisi, kirim Intervensi/Red Flag + Recovery Plan, dan manfaatkan Agen AI, Email (Resend) & WA (Fonnte) otomatis.",
       icon: BellRing,
       actionLabel: "Buka Analisis & Pengingat",
       onAction: () => onGoToView("ai"),
@@ -115,25 +170,48 @@ export function UserGuide({
   ];
 
   const statusList: Array<{ status: TaskStatus; meaning: string }> = [
+    { status: "Completed", meaning: "Pekerjaan sudah beres 100%." },
+    { status: "In Progress", meaning: "Sedang dikerjakan dan masih sesuai jadwal." },
+    { status: "At Risk", meaning: "Progres mulai tertinggal atau mendekati batas waktu." },
+    { status: "Overdue", meaning: "Sudah melewati batas waktu atau ada kendala penghambat." },
+    { status: "Not Started", meaning: "Belum mulai dikerjakan (progres 0%)." },
+  ];
+
+  const guideTabs: Array<{
+    id: GuideTab;
+    label: string;
+    icon: typeof Mail;
+    activeClass: string;
+  }> = [
     {
-      status: "Completed",
-      meaning: "Pekerjaan sudah beres 100%.",
+      id: "schedule",
+      label: "1. Predecessor & Kolaborasi",
+      icon: Link2,
+      activeClass: "bg-indigo-600 text-white border-indigo-600",
     },
     {
-      status: "In Progress",
-      meaning: "Sedang dikerjakan dan masih sesuai jadwal.",
+      id: "governance",
+      label: "2. KPI, Approval & Intervensi",
+      icon: Target,
+      activeClass: "bg-teal-600 text-white border-teal-600",
     },
     {
-      status: "At Risk",
-      meaning: "Progres mulai tertinggal atau sudah dekat batas waktu.",
+      id: "resend",
+      label: "3. Email Otomatis (Resend)",
+      icon: Mail,
+      activeClass: "bg-blue-600 text-white border-blue-600",
     },
     {
-      status: "Overdue",
-      meaning: "Sudah melewati batas waktu atau ada kendala yang menghambat.",
+      id: "fonnte",
+      label: "4. WhatsApp & Grup (Fonnte)",
+      icon: MessageCircle,
+      activeClass: "bg-emerald-600 text-white border-emerald-600",
     },
     {
-      status: "Not Started",
-      meaning: "Belum mulai dikerjakan (progres 0%).",
+      id: "autopilot",
+      label: "5. AI, Autopilot & .env",
+      icon: Bot,
+      activeClass: "bg-slate-900 text-white border-slate-900",
     },
   ];
 
@@ -143,10 +221,10 @@ export function UserGuide({
       <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-            Panduan Singkat Cara Pakai
+            Pusat Panduan &amp; Dokumentasi LaunchTrack
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Ikuti 4 langkah mudah ini untuk mulai mengatur dan memantau setiap proyek baru Anda.
+            Panduan lengkap alur kerja 4 peran, penjadwalan MS Project, KPI bersama, persetujuan rencana, intervensi leader, serta integrasi AI, Email &amp; WhatsApp.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -169,7 +247,7 @@ export function UserGuide({
         </div>
       </section>
 
-      {/* 4 Langkah Mudah */}
+      {/* 4 Langkah Mulai Cepat */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {steps.map((step) => {
           const Icon = step.icon;
@@ -196,7 +274,7 @@ export function UserGuide({
                 <button
                   type="button"
                   onClick={step.onAction}
-                  className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors cursor-pointer"
                 >
                   {step.actionLabel}
                 </button>
@@ -206,58 +284,208 @@ export function UserGuide({
         })}
       </section>
 
-      {/* Panduan Setting Resend, Fonnte & Autopilot */}
+      {/* Matriks 4 Peran */}
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Shield className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+              Matriks 4 Peran &amp; Hak Akses
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pembagian wewenang jelas antara pengelola sistem, Project Leader, Kepala Divisi, dan pelaksana.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {ROLE_CARDS.map((card) => (
+            <div
+              key={card.role}
+              className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2.5"
+            >
+              <span
+                className={`inline-flex px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${card.badge}`}
+              >
+                {card.role}
+              </span>
+              <p className="text-xs font-medium text-slate-800 leading-snug">
+                {card.summary}
+              </p>
+              <ul className="space-y-1.5 text-[11px] text-slate-600 leading-relaxed">
+                {card.points.map((pt) => (
+                  <li key={pt} className="flex items-start gap-1.5">
+                    <span className="w-1 h-1 rounded-full bg-slate-400 mt-1.5 shrink-0" />
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Pusat Panduan Fitur & Integrasi (5 Tab) */}
       <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-              Panduan Setting Email (Resend), WhatsApp (Fonnte) &amp; Autopilot
+              Panduan Mendalam Fitur &amp; Integrasi Otomatis
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Ikuti panduan langkah demi langkah di bawah ini untuk mengaktifkan pengiriman pengingat otomatis ke email dan WhatsApp PIC maupun grup tim.
+              Pilih topik di bawah untuk mempelajari penjadwalan, tata kelola KPI &amp; intervensi, serta pengaturan AI, Resend, dan Fonnte.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setSetupTab("resend")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                setupTab === "resend"
-                  ? "bg-blue-600 text-white border-blue-600"
-                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>1. Email Otomatis (Resend)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSetupTab("fonnte")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                setupTab === "fonnte"
-                  ? "bg-emerald-600 text-white border-emerald-600"
-                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>2. WhatsApp &amp; Grup (Fonnte)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSetupTab("autopilot")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                setupTab === "autopilot"
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>3. Autopilot &amp; Referensi .env</span>
-            </button>
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            {guideTabs.map((item) => {
+              const Icon = item.icon;
+              const active = setupTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSetupTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? item.activeClass
+                      : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 sm:p-6 space-y-4">
+          {setupTab === "schedule" && (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-7 space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>5 Mode Predecessor (Standar Microsoft Project)</span>
+                </h4>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                      <tr>
+                        <th className="px-3.5 py-2.5 font-semibold">Tipe</th>
+                        <th className="px-3.5 py-2.5 font-semibold">Perilaku Otomatis</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">Manual</td>
+                        <td className="px-3.5 py-2.5">Tanggal mulai &amp; selesai bebas diatur manual tanpa predecessor.</td>
+                      </tr>
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-indigo-700 whitespace-nowrap">FS (Finish-to-Start)</td>
+                        <td className="px-3.5 py-2.5">Aktivitas baru mulai pada hari kerja berikutnya setelah predecessor selesai (+ lag).</td>
+                      </tr>
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-indigo-700 whitespace-nowrap">SS (Start-to-Start)</td>
+                        <td className="px-3.5 py-2.5">Aktivitas mulai bersamaan dengan mulainya predecessor (+ lag).</td>
+                      </tr>
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-indigo-700 whitespace-nowrap">FF (Finish-to-Finish)</td>
+                        <td className="px-3.5 py-2.5">Aktivitas selesai bersamaan dengan selesainya predecessor (+ lag).</td>
+                      </tr>
+                      <tr>
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-indigo-700 whitespace-nowrap">SF (Start-to-Finish)</td>
+                        <td className="px-3.5 py-2.5">Aktivitas selesai saat predecessor mulai berjalan (+ lag).</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  <strong>Lag / Lead:</strong> angka positif = jeda hari kerja (mis. <code className="font-mono bg-slate-100 px-1 rounded">+2</code>), angka negatif = overlap/percepatan (mis. <code className="font-mono bg-slate-100 px-1 rounded">-1</code>). Akhir pekan dan tanggal merah nasional Indonesia (2026–2028) dilewati otomatis, rantai <code className="font-mono">A → B → C</code> ikut bergeser otomatis, dan sistem menolak siklus melingkar.
+                </p>
+              </div>
+
+              <div className="xl:col-span-5 space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
+                  <GitBranch className="w-3.5 h-3.5 text-teal-600" />
+                  <span>Kolaborasi Lintas Divisi &amp; All Team</span>
+                </h4>
+                <div className="space-y-2.5 text-xs text-slate-700">
+                  <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="font-semibold text-slate-900">1. Departemen Utama (Lead)</div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Setiap aktivitas tetap punya 1 divisi penanggung jawab utama agar akuntabilitas jelas dan grafik <em>Capaian per Departemen</em> bebas hitung ganda (double-count).
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200/80 space-y-1">
+                    <div className="font-semibold text-teal-900">2. Divisi Terlibat / Kolaborator (Opsional)</div>
+                    <p className="text-[11px] text-teal-800 leading-relaxed">
+                      Pilih chip divisi pendukung (mis. <em>+ Marketing, + Engineering</em>) atau klik <strong>Semua Divisi</strong>. Saat divisi tersebut memfilter tampilannya, tugas kolaborasi otomatis ikut terlihat.
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-1">
+                    <div className="font-semibold text-indigo-900">3. Opsi All Team (Seluruh Divisi)</div>
+                    <p className="text-[11px] text-indigo-800 leading-relaxed">
+                      Cocok untuk aktivitas bersama seperti <em>Kick-off, Review Bersama, UAT, atau Go/No-Go</em>. Tugas tampil di semua filter divisi dan menjadi satu grup rapi di Timeline Gantt.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {setupTab === "governance" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <Target className="w-4 h-4 text-indigo-600" />
+                  <span>Tujuan Bersama, KPI &amp; Bobot Tugas</span>
+                </div>
+                <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-600">
+                  <li>• Tetapkan <strong>Tujuan Bersama</strong> &amp; <strong>KPI Bersama / Divisi</strong> langsung di panel atas <em>Ringkasan Eksekutif</em>.</li>
+                  <li>• <strong>Kepala Divisi</strong> dapat menambah dan memperbarui angka aktual KPI milik divisinya sendiri.</li>
+                  <li>• Atur <strong>Bobot Tugas (1–10)</strong> dan tautan KPI di modal Tambah/Edit Rencana — tugas berbobot besar memberi pengaruh lebih tinggi pada persentase kesiapan proyek.</li>
+                </ul>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Alur Review &amp; Persetujuan Rencana</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-600">
+                  Rencana baru atau revisi yang dibuat oleh <strong>Kepala Divisi</strong> otomatis masuk status{" "}
+                  <strong className="text-amber-800">{APPROVAL_STATUS_LABELS.pending_approval}</strong>.
+                  Project Leader dapat mengklik badge <strong>Menunggu Review</strong> di toolbar Rencana Kerja lalu memilih:
+                </p>
+                <ul className="space-y-1 text-[11px] text-slate-600">
+                  <li>• <strong>Setujui</strong> — mengesahkan rencana menjadi bagian jadwal resmi.</li>
+                  <li>• <strong>Minta Revisi</strong> — mengirim catatan perbaikan ke divisi terkait.</li>
+                  <li>• Setelah diperbaiki, Kepala Divisi mengklik <strong>Ajukan Review</strong>.</li>
+                </ul>
+              </div>
+
+              <div className="p-4 rounded-xl bg-red-50/60 border border-red-200/80 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-red-900">
+                  <Flag className="w-4 h-4 text-red-600" />
+                  <span>Intervensi Terstruktur &amp; Recovery Plan</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-red-800">
+                  Buka tab <strong>Intervensi &amp; Pemulihan</strong> (ikon bendera pada baris tugas atau tombol <strong>Intervensi</strong> di Dashboard). Project Leader dapat mengirim arahan <strong>Perhatian</strong> / <strong>Red Flag Kritis</strong> lengkap dengan notifikasi otomatis (In-App + Email/WA jika aktif). PIC &amp; Kepala Divisi lalu wajib mengisi langkah &amp; target tanggal <strong>Recovery Plan</strong>.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-slate-900">
+                  <BellRing className="w-4 h-4 text-amber-600" />
+                  <span>Hambatan Lintas Divisi &amp; Jejak Audit</span>
+                </div>
+                <ul className="space-y-1.5 text-[11px] leading-relaxed text-slate-600">
+                  <li>• Sistem menelusuri rantai <em>Predecessor</em> untuk mendeteksi tugas terlambat yang menahan divisi lain (kartu <strong>Hambatan Lintas Divisi</strong> + badge <em>Menahan N divisi</em> di Gantt).</li>
+                  <li>• Tab <strong>Riwayat</strong> di detail tugas menyimpan <strong>Jejak Audit</strong> otomatis: perubahan jadwal, realokasi PIC, keputusan review, intervensi, dan recovery plan.</li>
+                </ul>
+              </div>
+            </div>
+          )}
+
           {setupTab === "resend" && (
             <div className="space-y-4">
               <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
@@ -277,9 +505,9 @@ export function UserGuide({
                     2
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Buat &amp; Tempel API Key ke .env</div>
+                    <div className="font-semibold text-slate-900">Buat &amp; Simpan API Key di Pengaturan</div>
                     <p>
-                      Di dashboard Resend buka menu <strong>API Keys → Create API Key</strong> (izin <em>Sending access</em>), lalu salin kunci yang diawali <code className="font-mono bg-slate-100 px-1 rounded">re_...</code> dan tempel ke variabel <code className="font-mono bg-slate-100 px-1 rounded">RESEND_API_KEY=</code> di file <code className="font-mono bg-slate-100 px-1 rounded">.env</code> server (jangan dibagikan ke publik/Git).
+                      Di Resend buka <strong>API Keys → Create API Key</strong> (izin <em>Sending access</em>), salin kunci <code className="font-mono bg-slate-100 px-1 rounded">re_...</code> lalu tempel di menu <strong>Pengaturan → Email &amp; WhatsApp (Auto)</strong> (dienkripsi AES-256-GCM di Neon Vault; juga mendukung env <code className="font-mono">RESEND_API_KEY</code>).
                     </p>
                   </div>
                 </li>
@@ -293,13 +521,13 @@ export function UserGuide({
                       <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
                         <div className="font-bold">Mode Uji Coba (Tanpa Domain)</div>
                         <p>
-                          Biarkan <code className="font-mono bg-amber-100 px-1 rounded">EMAIL_FROM_ADDRESS=onboarding@resend.dev</code>. Resend membatasi pengiriman hanya ke <strong>alamat email pemilik akun Resend Anda</strong>.
+                          Biarkan <code className="font-mono bg-amber-100 px-1 rounded">onboarding@resend.dev</code>. Resend membatasi pengiriman hanya ke <strong>email pemilik akun Resend Anda</strong>.
                         </p>
                       </div>
                       <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 space-y-1">
                         <div className="font-bold">Mode Produksi (Kirim ke Semua PIC)</div>
                         <p>
-                          Buka <strong>Domains → Add Domain</strong> di Resend, tambahkan DNS (SPF/DKIM) pada domain Anda hingga status <em>Verified</em>, lalu ubah <code className="font-mono bg-emerald-100 px-1 rounded">EMAIL_FROM_ADDRESS</code> ke mis. <code className="font-mono">notifikasi@domainanda.com</code>.
+                          Tambahkan &amp; verifikasi DNS domain Anda di <strong>Resend → Domains</strong>, lalu isi Email Pengirim mis. <code className="font-mono">notifikasi@domainanda.com</code>.
                         </p>
                       </div>
                     </div>
@@ -310,9 +538,9 @@ export function UserGuide({
                     4
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">(Opsional) Ringkasan Harian Manajer</div>
+                    <div className="font-semibold text-slate-900">Lengkapi Email Member &amp; Uji Kirim</div>
                     <p>
-                      Isi <code className="font-mono bg-slate-100 px-1 rounded">MANAGER_EMAIL=</code> di <code className="font-mono">.env</code> agar Manajer/PMO otomatis menerima email ringkasan eksekutif harian saat ada peringatan aktif.
+                      Isi alamat email setiap PIC di <strong>Member Proyek</strong>, lalu gunakan tombol <strong>Uji Kirim Email</strong> di tab <strong>Pengaturan → Email &amp; WhatsApp (Auto)</strong>.
                     </p>
                   </div>
                 </li>
@@ -321,9 +549,9 @@ export function UserGuide({
                     5
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Lengkapi Email Member &amp; Uji Kirim</div>
+                    <div className="font-semibold text-slate-900">Undangan Login &amp; Notifikasi Intervensi</div>
                     <p>
-                      Masukkan alamat email setiap penanggung jawab di menu <strong>Member Proyek</strong>, restart server (<code className="font-mono">npm run dev</code>), lalu buka <strong>Analisis &amp; Pengingat → Resend / Email → Tes Email</strong> untuk memastikan email masuk ke inbox.
+                      Setelah aktif, Resend otomatis dapat mengirim info login akun baru, ringkasan harian Manajer, pengingat deadline, serta peringatan Red Flag Intervensi.
                     </p>
                   </div>
                 </li>
@@ -339,9 +567,9 @@ export function UserGuide({
                     1
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Siapkan Nomor WhatsApp Khusus Bot</div>
+                    <div className="font-semibold text-slate-900">Siapkan Nomor WA Khusus Bot</div>
                     <p>
-                      Gunakan 1 kartu SIM baru khusus asisten kantor (mis. diberi nama profil <em>LaunchTrack Assistant</em>) dan aktifkan di aplikasi WhatsApp / WhatsApp Business di HP.
+                      Gunakan 1 kartu SIM terpisah (mis. profil <em>LaunchTrack Assistant</em>) agar terpisah dari nomor pribadi utama.
                     </p>
                   </div>
                 </li>
@@ -350,9 +578,9 @@ export function UserGuide({
                     2
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Daftar &amp; Login ke Dashboard Fonnte</div>
+                    <div className="font-semibold text-slate-900">Add Device &amp; Scan QR di Fonnte</div>
                     <p>
-                      Buka <strong>fonnte.com</strong>, daftar akun baru, lalu masuk ke dashboard Fonnte (<code className="font-mono">md.fonnte.com</code>).
+                      Daftar di <strong>fonnte.com</strong> → <strong>Device → Add Device → Connect</strong>, lalu scan QR Code dari menu <strong>Perangkat Tertaut</strong> di WhatsApp HP bot hingga status <strong>Connected</strong>.
                     </p>
                   </div>
                 </li>
@@ -361,9 +589,9 @@ export function UserGuide({
                     3
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Add Device → Connect → Scan QR Code</div>
+                    <div className="font-semibold text-slate-900">Simpan Token di Menu Pengaturan</div>
                     <p>
-                      Di Fonnte buka menu <strong>Device → Add Device</strong>, isi nama &amp; nomor WA bot lalu simpan. Klik <strong>Connect</strong> untuk memunculkan QR Code, lalu dari HP nomor bot buka <strong>Perangkat Tertaut (Linked Devices) → Tautkan Perangkat</strong> dan scan QR hingga status berubah menjadi <strong>Connected</strong> (hijau).
+                      Salin <strong>Token</strong> perangkat Fonnte, tempel ke <strong>Pengaturan → Email &amp; WhatsApp (Auto) → FONNTE_TOKEN</strong>, lalu simpan (dienkripsi di Neon Vault).
                     </p>
                   </div>
                 </li>
@@ -372,42 +600,20 @@ export function UserGuide({
                     4
                   </span>
                   <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Salin Token Perangkat ke .env</div>
+                    <div className="font-semibold text-slate-900">(Opsional) Hubungkan ke Grup Proyek</div>
                     <p>
-                      Di baris perangkat yang sudah <em>Connected</em>, klik tombol <strong>Token</strong>, salin nilainya, lalu tempel ke <code className="font-mono bg-slate-100 px-1 rounded">FONNTE_TOKEN=</code> di file <code className="font-mono bg-slate-100 px-1 rounded">.env</code> server (jangan lupa restart server).
-                    </p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
-                  <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
-                    5
-                  </span>
-                  <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">(Opsional) Hubungkan ke Grup WhatsApp Proyek</div>
-                    <p>
-                      Masukkan nomor WA bot ke dalam Grup WhatsApp proyek Anda. Di LaunchTrack buka <strong>Analisis &amp; Pengingat → Fonnte / WA → Ambil Daftar Grup WA</strong>, klik <strong>Salin ID</strong> pada grup yang diinginkan (format <code className="font-mono">120363...@g.us</code>), lalu tempel ke <strong>Konfigurasi Proyek → ID Grup WhatsApp Proyek</strong> (atau isi <code className="font-mono">FONNTE_GROUP_ID=</code> di <code className="font-mono">.env</code> untuk grup default).
-                    </p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
-                  <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
-                    6
-                  </span>
-                  <div className="space-y-0.5 leading-relaxed">
-                    <div className="font-semibold text-slate-900">Isi Nomor WA PIC &amp; Uji Kirim</div>
-                    <p>
-                      Pastikan setiap anggota tim sudah memiliki nomor WA (<code className="font-mono">0812...</code> atau <code className="font-mono">62812...</code>) di menu <strong>Member Proyek</strong>. Gunakan tombol <strong>Tes WA</strong> di panel <strong>Analisis &amp; Pengingat</strong> untuk menguji pengiriman ke nomor pribadi maupun ID grup.
+                      Masukkan nomor bot ke grup WA proyek, klik <strong>Ambil Daftar Grup WA</strong>, lalu pilih ID grup (<code className="font-mono">...@g.us</code>) atau pasang per proyek di <strong>Konfigurasi Proyek</strong>.
                     </p>
                   </div>
                 </li>
               </ol>
 
-              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-[11px] text-slate-700">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-[11px] text-slate-700">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-                <div className="space-y-1 leading-relaxed">
-                  <div className="font-bold text-slate-900">Tips Aman Agar Nomor WhatsApp Tidak Diblokir</div>
+                <div className="space-y-0.5 leading-relaxed">
+                  <div className="font-bold text-slate-900">Tips Aman Anti-Blokir WhatsApp</div>
                   <p>
-                    Selalu pisahkan nomor bot dari nomor pribadi utama, minta anggota tim menyimpan nomor bot di kontak HP mereka, dan manfaatkan proteksi anti-spam bawaan LaunchTrack (jeda kirim otomatis 2–5 detik + batas maksimal 1x/hari untuk isu yang sama per PIC).
+                    Pisahkan nomor bot dari nomor pribadi, minta anggota tim menyimpan nomor bot di kontak HP mereka, dan gunakan proteksi anti-spam bawaan LaunchTrack (jeda kirim otomatis + batas maksimal 1x/hari per isu).
                   </p>
                 </div>
               </div>
@@ -416,81 +622,65 @@ export function UserGuide({
 
           {setupTab === "autopilot" && (
             <div className="space-y-4">
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed">
+                <strong>Multi-Provider AI Global:</strong> Super Admin dapat mengatur 7 provider AI (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama) di menu <strong>Pengaturan → AI Provider &amp; Model</strong>. API key wajib lolos <em>Uji Koneksi AI</em> sebelum disimpan terenkripsi AES-256-GCM ke Neon DB.
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Variabel .env</th>
-                      <th className="px-3 py-2 font-semibold">Fungsi</th>
-                      <th className="px-3 py-2 font-semibold">Contoh Nilai</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Variabel Environment</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Fungsi</th>
+                      <th className="px-3.5 py-2.5 font-semibold">Wajib?</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700">
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">RESEND_API_KEY</td>
-                      <td className="px-3 py-2">API Key Resend untuk kirim email otomatis</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">re_xxxxxxxxx</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">DATABASE_URL</td>
+                      <td className="px-3.5 py-2">Connection string Neon Postgres utama</td>
+                      <td className="px-3.5 py-2 font-semibold text-red-700">Wajib</td>
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">EMAIL_FROM_NAME</td>
-                      <td className="px-3 py-2">Nama pengirim di inbox PIC</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">LaunchTrack AI Manager</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">AI_VAULT_SECRET</td>
+                      <td className="px-3.5 py-2">Kunci enkripsi AES-256-GCM vault &amp; tanda tangan cookie sesi login</td>
+                      <td className="px-3.5 py-2 font-semibold text-red-700">Wajib (Produksi)</td>
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">EMAIL_FROM_ADDRESS</td>
-                      <td className="px-3 py-2">Alamat pengirim (sandbox atau domain terverifikasi)</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">onboarding@resend.dev</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">CRON_SECRET</td>
+                      <td className="px-3.5 py-2">Token Bearer pengaman endpoint <code className="font-mono">GET /api/autopilot/cron</code></td>
+                      <td className="px-3.5 py-2 text-slate-500">Opsional (Cron)</td>
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">MANAGER_EMAIL</td>
-                      <td className="px-3 py-2">Opsional: penerima ringkasan eksekutif harian</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">pmo@perusahaan.com</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">GEMINI_API_KEY</td>
+                      <td className="px-3.5 py-2">Fallback global Google Gemini (bila belum diisi via Vault Pengaturan)</td>
+                      <td className="px-3.5 py-2 text-slate-500">Opsional</td>
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">FONNTE_TOKEN</td>
-                      <td className="px-3 py-2">Token perangkat Fonnte setelah scan QR</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">(salin dari dashboard Fonnte)</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">RESEND_API_KEY</td>
+                      <td className="px-3.5 py-2">Fallback global email otomatis Resend</td>
+                      <td className="px-3.5 py-2 text-slate-500">Opsional</td>
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">FONNTE_COUNTRY_CODE</td>
-                      <td className="px-3 py-2">Kode negara default untuk normalisasi nomor 08...</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">62</td>
-                    </tr>
-                    <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">FONNTE_GROUP_ID</td>
-                      <td className="px-3 py-2">Opsional: ID Grup WA default lintas proyek</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">120363xxxxxx@g.us</td>
-                    </tr>
-                    <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">AUTOPILOT_ENABLED</td>
-                      <td className="px-3 py-2">Aktifkan penjadwal otomatis lokal (Sen–Jum)</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">true / false</td>
-                    </tr>
-                    <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">AUTOPILOT_SEND_HOUR</td>
-                      <td className="px-3 py-2">Jam lokal mulai kirim harian (0–23)</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">8</td>
-                    </tr>
-                    <tr>
-                      <td className="px-3 py-2 font-mono font-semibold text-slate-900">CRON_SECRET</td>
-                      <td className="px-3 py-2">Token pengaman endpoint Vercel Cron</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">(string acak panjang)</td>
+                      <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">FONNTE_TOKEN</td>
+                      <td className="px-3.5 py-2">Fallback global WhatsApp otomatis Fonnte</td>
+                      <td className="px-3.5 py-2 text-slate-500">Opsional</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">
                   <div className="font-bold text-slate-900">Mode Lokal (Server Berjalan)</div>
                   <p>
-                    Set <code className="font-mono bg-white px-1 border border-slate-200 rounded">AUTOPILOT_ENABLED=true</code> di <code className="font-mono">.env</code> lalu restart server. Setiap hari kerja mulai jam <code className="font-mono">AUTOPILOT_SEND_HOUR</code>, agen otomatis memindai proyek di Neon DB dan mengirim Email/WA.
+                    Aktifkan <strong>Autopilot Otomatis</strong> di menu Pengaturan (atau <code className="font-mono bg-white px-1 border border-slate-200 rounded">AUTOPILOT_ENABLED=true</code>). Server memindai proyek di Neon DB setiap hari kerja dan mengirim pengingat anti-spam.
                   </p>
                 </div>
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">
                   <div className="font-bold text-slate-900">Mode Cloud / Vercel Cron (24/7)</div>
                   <p>
-                    Atur seluruh variabel di <strong>Vercel Environment Variables</strong>, isi <code className="font-mono">CRON_SECRET</code>, lalu jadwalkan pemanggilan <code className="font-mono">GET /api/autopilot/cron</code> dengan header <code className="font-mono">Authorization: Bearer &lt;CRON_SECRET&gt;</code>. Anti-spam tercatat permanen di Neon DB.
+                    Isi <code className="font-mono bg-white px-1 border border-slate-200 rounded">CRON_SECRET</code> di Vercel Environment Variables, lalu jadwalkan pemanggilan <code className="font-mono">GET /api/autopilot/cron</code> dengan header <code className="font-mono">Authorization: Bearer &lt;CRON_SECRET&gt;</code>.
                   </p>
                 </div>
               </div>
@@ -521,13 +711,13 @@ export function UserGuide({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
             >
               <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Buka Analisis &amp; Pengingat (Tes Kirim)</span>
+              <span>Buka Analisis &amp; Pengingat</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* 5 Tahap Proyek (PMBOK Sederhana) */}
+      {/* 5 Tahap Proyek */}
       <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
@@ -558,74 +748,93 @@ export function UserGuide({
       </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {/* Arti Warna Status */}
-      <section className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-            Arti Warna & Status Pekerjaan
-          </h3>
-          <button
-            type="button"
-            onClick={onOpenResetModal}
-            className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
-          >
-            Cadangan & Reset Data
-          </button>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {statusList.map((item) => {
-            const cfg = STATUS_COLORS[item.status];
-            return (
-              <div
-                key={item.status}
-                className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
-              >
-                <span
-                  className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded border w-40 shrink-0 ${cfg.bg} ${cfg.text} ${cfg.border}`}
+        {/* Arti Warna Status & Persetujuan */}
+        <section className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+              Arti Warna Status &amp; Persetujuan
+            </h3>
+            <button
+              type="button"
+              onClick={onOpenResetModal}
+              className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+            >
+              Pengaturan &amp; Reset
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {statusList.map((item) => {
+              const cfg = STATUS_COLORS[item.status];
+              return (
+                <div
+                  key={item.status}
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
                 >
-                  {STATUS_LABELS[item.status]}
-                </span>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {item.meaning}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                  <span
+                    className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded border w-40 shrink-0 ${cfg.bg} ${cfg.text} ${cfg.border}`}
+                  >
+                    {STATUS_LABELS[item.status]}
+                  </span>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {item.meaning}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Status Persetujuan Rencana
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <span className="px-2 py-0.5 font-semibold rounded border bg-slate-100 text-slate-600 border-slate-200">
+                {APPROVAL_STATUS_LABELS.draft}
+              </span>
+              <span className="px-2 py-0.5 font-semibold rounded border bg-amber-50 text-amber-800 border-amber-200">
+                {APPROVAL_STATUS_LABELS.pending_approval}
+              </span>
+              <span className="px-2 py-0.5 font-semibold rounded border bg-emerald-50 text-emerald-700 border-emerald-200">
+                {APPROVAL_STATUS_LABELS.approved}
+              </span>
+              <span className="px-2 py-0.5 font-semibold rounded border bg-red-50 text-red-700 border-red-200">
+                {APPROVAL_STATUS_LABELS.revision_requested}
+              </span>
+            </div>
+          </div>
+        </section>
 
-      {/* Tanya Jawab Umum */}
-      <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-          Pertanyaan yang Sering Ditanyakan
-        </h3>
-        <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
-          {FAQS.map((faq, idx) => {
-            const isOpen = openFaq === idx;
-            return (
-              <div key={faq.q} className="bg-white">
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs font-semibold text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <span>{faq.q}</span>
-                  {isOpen ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+        {/* Tanya Jawab Umum */}
+        <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            Pertanyaan yang Sering Ditanyakan (FAQ)
+          </h3>
+          <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
+            {FAQS.map((faq, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div key={faq.q} className="bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(isOpen ? null : idx)}
+                    className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs font-semibold text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <span>{faq.q}</span>
+                    {isOpen ? (
+                      <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                  {isOpen && (
+                    <div className="px-4 pb-3.5 text-xs text-slate-600 leading-relaxed">
+                      {faq.a}
+                    </div>
                   )}
-                </button>
-                {isOpen && (
-                  <div className="px-4 pb-3.5 text-xs text-slate-600 leading-relaxed">
-                    {faq.a}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </div>
   );
