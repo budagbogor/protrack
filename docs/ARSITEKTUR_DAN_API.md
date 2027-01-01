@@ -20,6 +20,7 @@ protrack/
 │   ├── authService.ts            # 4-role RBAC, scrypt hash, HMAC cookie session
 │   ├── neonRoutes.ts             # CRUD & Realtime query Neon Postgres
 │   ├── aiProvider.ts             # 7-provider AI + AES-256-GCM Neon Vault
+│   ├── jonAssistant.ts           # Engine grounding live Neon DB & persona Jon (10+ thn)
 │   ├── messagingVault.ts         # Resend & Fonnte AES-256-GCM Neon Vault
 │   ├── emailService.ts           # Resend Email sender & HTML templates
 │   ├── whatsappService.ts        # Fonnte WhatsApp sender & group fetcher
@@ -111,6 +112,7 @@ Seluruh tabel dibuat oleh `scripts/migrate.ts` (serta `CREATE TABLE IF NOT EXIST
 | `POST /api/ai/agent-manage` | Semua Auth | Analisis komprehensif Agen AI Manajer Proyek. |
 | `POST /api/ai/analyze` | Semua Auth | Audit risiko, draf pengingat, dan rekomendasi. |
 | `POST /api/ai/chat` | Semua Auth | Konsultasi interaktif berbasis data proyek. |
+| `POST /api/ai/jon-chat` | Semua Auth | Asisten AI pakar proyek **Jon** (PMBOK / MS Project) yang membaca LIVE Neon DB (`projects`, `tasks`, `app_users` tanpa password, dan log notifikasi). |
 | `POST /api/ai/push-webhook` | `super_admin`, `admin` | Kirim peringatan ke Slack / Discord / Teams webhook. |
 
 ### Email (Resend), WhatsApp (Fonnte) & Autopilot

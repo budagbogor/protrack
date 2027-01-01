@@ -2,6 +2,11 @@ import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
 import { createNeonRouter } from "./neonRoutes.js";
 import {
+  buildJonDatabaseContext,
+  buildJonFallbackReply,
+  buildJonSystemInstruction,
+} from "./jonAssistant.js";
+import {
   buildProjectIntelligence,
   recordAgentReminderSent,
 } from "./agentIntelligence.js";
@@ -1146,6 +1151,98 @@ ${taskSummary}`;
     } catch (err) {
       const { status, message } = formatAiError(err);
       res.status(status).json({ error: message });
+    }
+  });
+
+  // Jon — AI Project Management Expert grounded in live Neon DB + global AI key
+  app.post("/api/ai/jon-chat", requireAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
+    try {
+      const message = sanitizeText(req.body?.message || "", 2000);
+      if (!message) {
+        res.status(400).json({ error: "Pertanyaan untuk Jon wajib diisi." });
+        return;
+      }
+
+      const scope: "active" | "all" = req.body?.scope === "all" ? "all" : "active";
+      const activeProjectId =
+        typeof req.body?.activeProjectId === "string"
+          ? sanitizeText(req.body.activeProjectId, 120)
+          : undefined;
+      const clientProjects = Array.isArray(req.body?.clientProjects)
+        ? req.body.clientProjects
+        : undefined;
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+      const history = rawHistory
+        .slice(-12)
+        .filter((h: unknown) => h && typeof h === "object")
+        .map((h: { role?: unknown; content?: unknown }) => ({
+          role: h.role === "assistant" ? ("assistant" as const) : ("user" as const),
+          content: sanitizeText(h.content, 1600),
+        }))
+        .filter((h: { content: string }) => h.content.length > 0);
+
+      const todayIso = getTodayIsoLocal();
+      const { contextText, stats, quickSummary } = await buildJonDatabaseContext({
+        ownerId: "workspace-default",
+        activeProjectId,
+        scope,
+        clientProjects,
+        todayIso,
+      });
+
+      const aiStatus = getAiConfigStatus();
+      if (!aiStatus.configured) {
+        res.json({
+          ok: true,
+          reply: buildJonFallbackReply(message, stats, quickSummary, "API Key AI belum diatur"),
+          mode: "fallback",
+          providerLabel: aiStatus.providerLabel,
+          model: aiStatus.model,
+          stats,
+        });
+        return;
+      }
+
+      const systemInstruction = buildJonSystemInstruction(
+        {
+          name: req.appUser!.name,
+          role: req.appUser!.role,
+          department: req.appUser!.department,
+        },
+        todayIso
+      );
+
+      const groundedPrompt = `LIVE DATABASE SNAPSHOT:\n${contextText}\n\nPERTANYAAN PENGGUNA:\n${message}`;
+
+      try {
+        const reply = await generateAiCompletion({
+          systemInstruction,
+          prompt: groundedPrompt,
+          history,
+        });
+        res.json({
+          ok: true,
+          reply,
+          mode: "ai",
+          providerLabel: aiStatus.providerLabel,
+          model: aiStatus.model,
+          stats,
+        });
+      } catch (aiErr) {
+        const formatted = formatAiError(aiErr);
+        res.json({
+          ok: true,
+          reply: buildJonFallbackReply(message, stats, quickSummary, formatted.message),
+          mode: "fallback",
+          providerLabel: aiStatus.providerLabel,
+          model: aiStatus.model,
+          stats,
+        });
+      }
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Gagal memproses pertanyaan Jon.",
+      });
     }
   });
 

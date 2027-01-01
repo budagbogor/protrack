@@ -622,8 +622,13 @@ export function UserGuide({
 
           {setupTab === "autopilot" && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed">
-                <strong>Multi-Provider AI Global:</strong> Super Admin dapat mengatur 7 provider AI (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama) di menu <strong>Pengaturan → AI Provider &amp; Model</strong>. API key wajib lolos <em>Uji Koneksi AI</em> sebelum disimpan terenkripsi AES-256-GCM ke Neon DB.
+              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed space-y-1.5">
+                <p>
+                  <strong>Multi-Provider AI Global:</strong> Super Admin dapat mengatur 7 provider AI (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama) di menu <strong>Pengaturan → AI Provider &amp; Model</strong>. API key wajib lolos <em>Uji Koneksi AI</em> sebelum disimpan terenkripsi AES-256-GCM ke Neon DB.
+                </p>
+                <p>
+                  <strong>Tanya Jon (AI Assistant Pakar 10+ Thn):</strong> Klik tombol floating <strong>Tanya Jon</strong> di pojok kanan bawah dari halaman mana saja. Jon membaca LIVE seluruh aktivitas, KPI, Predecessor, bottleneck, review, intervensi, dan log di Neon DB menggunakan API key AI global aplikasi.
+                </p>
               </div>
 
               <div className="overflow-x-auto border border-slate-200 rounded-xl">

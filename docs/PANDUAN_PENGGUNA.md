@@ -139,9 +139,10 @@ Sistem otomatis menelusuri rantai *Predecessor* untuk menemukan tugas **terlamba
 
 Seluruh kredensial sistem kini dipusatkan di menu **Pengaturan** *(khusus Super Admin)* dan disimpan terenkripsi **AES-256-GCM write-only** di **Neon DB** sehingga berlaku global di lokal maupun Vercel.
 
-### A. Provider & API Key AI
+### A. Provider & API Key AI + Asisten AI "Jon"
 1. Buka **Pengaturan → AI Provider & Model → Atur / Uji Koneksi Provider & API Key AI**.
 2. Pilih provider (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom/Ollama), masukkan API Key, pilih model via **Fetch Model**, klik **Uji Koneksi AI**, lalu **Simpan & Kunci**.
+3. Setelah aktif, klik tombol floating **Tanya Jon** di pojok kanan bawah (tersedia di semua halaman). **Jon** adalah pakar manajemen proyek (10+ tahun pengalaman: PMBOK, Microsoft Project, Primavera, Jira, Asana) yang membaca LIVE seluruh data proyek, aktivitas, KPI, Predecessor, bottleneck lintas divisi, status review, intervensi, dan log notifikasi di Neon DB — dengan pilihan cakupan **Proyek Aktif** atau **Semua Proyek (DB)**.
 
 ### B. Email Otomatis (Resend)
 1. Daftar di `resend.com` → **API Keys → Create API Key** (format `re_...`).

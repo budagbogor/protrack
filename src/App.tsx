@@ -40,6 +40,9 @@ const AiMonitoringPanel = lazy(() =>
 const AiProviderModal = lazy(() =>
   import("./components/AiProviderModal").then((m) => ({ default: m.AiProviderModal }))
 );
+const JonAssistantWidget = lazy(() =>
+  import("./components/JonAssistantWidget").then((m) => ({ default: m.JonAssistantWidget }))
+);
 const NewProjectWizard = lazy(() =>
   import("./components/NewProjectWizard").then((m) => ({ default: m.NewProjectWizard }))
 );
@@ -2286,7 +2289,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-lg border text-xs font-medium ${
+          className={`fixed bottom-24 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-lg border text-xs font-medium ${
             toast.tone === "error"
               ? "bg-red-50 text-red-800 border-red-200"
               : "bg-slate-900 text-white border-slate-800"
@@ -2497,6 +2500,15 @@ export default function App() {
           </div>
         </div>
       )}
+      <Suspense fallback={null}>
+        <JonAssistantWidget
+          currentUser={currentUser}
+          projects={isPlaceholderProject ? [] : projects}
+          activeProjectId={isPlaceholderProject ? "" : activeProjectId}
+          aiConfigStatus={aiConfigStatus}
+          onOpenAiSettings={isSuperAdmin ? () => setActiveView("system-settings") : undefined}
+        />
+      </Suspense>
     </div>
   );
 }

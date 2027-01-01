@@ -22,6 +22,7 @@
 | **Intervensi Leader & Audit Trail** | Tab **Intervensi & Pemulihan** mendukung arahan **Perhatian / Red Flag Kritis** (opsional auto-kirim Email/WA), **Recovery Plan**, dan **Jejak Audit** perubahan jadwal/PIC/persetujuan. |
 | **Cross-Department Bottleneck** | Deteksi otomatis (langsung & transitif) atas tugas terlambat/berisiko yang sedang menahan divisi lain di **Ringkasan Eksekutif** & **Timeline Gantt**. |
 | **Agen AI Manajer (7 Provider)** | Mendukung Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, dan Custom/Ollama. Kredensial disimpan terenkripsi **AES-256-GCM write-only** di Neon DB. |
+| **Jon — Asisten AI Pakar Proyek** | Floating AI assistant (`Tanya Jon`) berpengalaman 10+ tahun (PMBOK, Microsoft Project, Primavera, Jira, Asana) yang membaca LIVE seluruh proyek, aktivitas, KPI, Predecessor, bottleneck, review, intervensi, dan log di Neon DB menggunakan API key AI global aplikasi. |
 | **Notifikasi & Autopilot 24/7** | Pengiriman otomatis via **Resend (Email)** dan **Fonnte (WhatsApp / Grup WA)**, anti-spam 1x/hari tercatat di Neon DB, mendukung penjadwal lokal & Vercel Cron. |
 | **Laporan PDF & Excel** | Ekspor **Laporan PDF** eksekutif (grafik, analisa & rekomendasi), **Ekspor/Impor Excel (`.xlsx`)**, dan pemulihan hapus (*Undo*). |
 
