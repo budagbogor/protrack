@@ -68,7 +68,7 @@ export function TimelineGantt({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Timeline ({formatDateIndo(projectConfig.startDate, true)} –{" "}
@@ -126,7 +126,7 @@ export function TimelineGantt({
       </div>
 
       {/* Gantt Grid */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-x-auto">
         <div className="min-w-[960px]">
           <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-700">
             <div className="col-span-4 px-4 py-3 border-r border-slate-200">

@@ -226,8 +226,8 @@ export function ProjectMembersView({
   return (
     <div className="space-y-6">
       {/* Header Intro + KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5">
           <div className="text-xs font-medium text-slate-500">Total Member</div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
@@ -238,7 +238,7 @@ export function ProjectMembersView({
             </span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5">
           <div className="text-xs font-medium text-slate-500">Siap Email Otomatis</div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-emerald-700 tabular-nums">
@@ -249,7 +249,7 @@ export function ProjectMembersView({
             </span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5">
           <div className="text-xs font-medium text-slate-500">Siap WhatsApp</div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-blue-700 tabular-nums">
@@ -260,7 +260,7 @@ export function ProjectMembersView({
             </span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5">
           <div className="text-xs font-medium text-slate-500">Tugas Aktif</div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
@@ -306,7 +306,7 @@ export function ProjectMembersView({
 
       {/* Manual Add Member Form */}
       {!readOnly && (
-      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide flex items-center gap-2">
@@ -470,7 +470,7 @@ export function ProjectMembersView({
       )}
 
       {/* Member Directory */}
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-600" />

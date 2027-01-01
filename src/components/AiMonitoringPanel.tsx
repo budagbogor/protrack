@@ -963,7 +963,7 @@ export function AiMonitoringPanel({
   return (
     <div className="space-y-6">
       {/* Diagnostic Radar Strip */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Deviasi Jadwal per{" "}
@@ -1069,7 +1069,7 @@ export function AiMonitoringPanel({
       </section>
 
       {/* AI Analysis & Reminder Controls */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
             <Activity className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />

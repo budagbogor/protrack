@@ -180,7 +180,7 @@ export function ExecutiveDashboard({
   return (
     <div className="space-y-6">
       <section aria-label="Ringkasan Metrik Kesiapan">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {kpiCards.map((card) => {
             const Icon = card.icon;
             return (
@@ -188,7 +188,7 @@ export function ExecutiveDashboard({
                 key={card.label}
                 type="button"
                 onClick={card.onClick}
-                className="text-left bg-white border border-slate-200 hover:border-blue-400 hover:shadow-xs rounded-lg p-5 flex flex-col justify-between gap-3 transition-all cursor-pointer group"
+                className="text-left bg-white border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-blue-400 hover:shadow-sm rounded-xl p-5 flex flex-col justify-between gap-3 transition-all cursor-pointer group"
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span className="text-xs font-medium text-slate-500 group-hover:text-blue-700 transition-colors">
@@ -216,7 +216,7 @@ export function ExecutiveDashboard({
       {/* Kesimpulan Analisa Proyek */}
       <section
         aria-label="Kesimpulan Analisa Proyek"
-        className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
+        className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -278,7 +278,7 @@ export function ExecutiveDashboard({
       {/* Siklus Proyek 5 Fase */}
       <section
         aria-label="Progres Siklus Proyek"
-        className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
+        className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
@@ -359,7 +359,7 @@ export function ExecutiveDashboard({
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+        <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
               {chartTab === "dept"
@@ -539,7 +539,7 @@ export function ExecutiveDashboard({
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 flex flex-col">
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Distribusi Status
           </h2>
@@ -633,7 +633,7 @@ export function ExecutiveDashboard({
         </div>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 sm:p-6 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Prioritas Kritis ({projectConfig.criticalWindowDays} Hari Ke Depan)

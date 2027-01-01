@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertCircle, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { AlertCircle, Cloud, Eye, EyeOff, Loader2, Lock, ShieldCheck, Sparkles, Users } from "lucide-react";
 import type { AppSessionUser } from "../types/actionPlan";
 
 interface LoginScreenProps {
@@ -61,11 +61,86 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden">
-        <div className="px-6 py-6 bg-slate-900 text-white space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#f5f7fb]">
+      {/* Left Enterprise Brand Panel */}
+      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 relative overflow-hidden bg-slate-950 text-white p-12 xl:p-16 flex-col justify-between">
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              "radial-gradient(circle at 18% 20%, rgba(37, 99, 235, 0.28), transparent 46%), radial-gradient(circle at 85% 80%, rgba(79, 70, 229, 0.24), transparent 48%)",
+          }}
+        />
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-display font-bold text-sm flex items-center justify-center shadow-lg shadow-blue-900/30">
+            LT
+          </div>
+          <div>
+            <div className="font-display text-xl font-bold tracking-tight">LaunchTrack</div>
+            <div className="text-[11px] font-medium uppercase tracking-widest text-slate-400">
+              Enterprise PMO
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 max-w-lg space-y-6">
+          <div className="space-y-3">
+            <h2 className="font-display text-3xl xl:text-4xl font-bold leading-tight tracking-tight text-white">
+              Kendalikan setiap proyek dengan presisi dan kecerdasan AI.
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Pantau kesiapan lintas divisi, kendala jadwal, pengingat otomatis email &amp; WhatsApp, serta laporan eksekutif dalam satu workspace terpadu.
+            </p>
+          </div>
+
+          <div className="space-y-3.5 pt-2">
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-xs">
+              <div className="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-300 flex items-center justify-center shrink-0">
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-white">Realtime Cloud Neon DB</div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  Seluruh data proyek, log pengiriman, dan kredensial terenkripsi AES-256-GCM tersinkronisasi aman di cloud.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-xs">
+              <div className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-white">Agen AI Manajer Proyek</div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  Deteksi keterlambatan, eskalasi otomatis, prediksi Go-Live, dan pengingat proaktif via Resend &amp; Fonnte.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 backdrop-blur-xs">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-white">Kontrol Akses 3 Peran</div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  Pemisahan wewenang jelas antara Super Admin, Admin proyek, dan Member tim dengan sesi cookie terverifikasi.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-500">
+          <span>LaunchTrack Workspace</span>
+          <span>Enkripsi Write-Only AES-256-GCM</span>
+        </div>
+      </aside>
+
+      {/* Right Auth Form Panel */}
+      <main className="lg:col-span-7 xl:col-span-6 flex flex-col items-center justify-center p-6 sm:p-10">
+        <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+          <div className="px-6 py-5 border-b border-slate-100 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shrink-0 shadow-xs">
               {needsBootstrap ? (
                 <ShieldCheck className="w-5 h-5 text-white" />
               ) : (
@@ -73,17 +148,18 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
               )}
             </div>
             <div>
-              <div className="font-display text-lg font-bold tracking-tight">LaunchTrack</div>
-              <div className="text-[11px] text-slate-300">
+              <div className="font-display text-base font-bold tracking-tight text-slate-900">
+                LaunchTrack
+              </div>
+              <div className="text-[11px] text-slate-500">
                 {needsBootstrap
                   ? "Inisialisasi Akun Super Admin Pertama"
                   : "Sistem Manajemen & Pemantauan Proyek"}
               </div>
             </div>
           </div>
-        </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-6 space-y-4">
+          <form onSubmit={(e) => void handleSubmit(e)} className="p-6 space-y-4">
           {needsBootstrap ? (
             <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
               Belum ada akun terdaftar. Buat akun <strong>Super Admin</strong> pertama Anda untuk mengamankan aplikasi dan mengelola akun Admin &amp; Member proyek.
@@ -210,7 +286,8 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
             </p>
           )}
         </form>
-      </div>
+        </div>
+      </main>
     </div>
   );
 }

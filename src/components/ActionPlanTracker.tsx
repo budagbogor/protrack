@@ -176,7 +176,7 @@ export function ActionPlanTracker({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-3">
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
@@ -384,7 +384,7 @@ export function ActionPlanTracker({
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         {filteredTasks.length === 0 ? (
           <div className="py-12 px-6 text-center">
             <SlidersHorizontal className="w-7 h-7 text-slate-300 mx-auto mb-2" />

@@ -151,8 +151,8 @@ export function ProjectSettings({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-5xl">
-      <div className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+    <form onSubmit={handleSubmit} className="w-full space-y-6">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Pengaturan & Konfigurasi Proyek
@@ -163,10 +163,10 @@ export function ProjectSettings({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <Check className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{isDirty ? "Simpan Perubahan" : "Simpan Konfigurasi"}</span>
@@ -175,13 +175,14 @@ export function ProjectSettings({
       </div>
 
       {errorMsg && (
-        <div className="px-4 py-3 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-lg">
+        <div className="px-4 py-3 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-xl">
           {errorMsg}
         </div>
       )}
 
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
       {/* 1. Identitas & Piagam Proyek Ringkas (PMBOK Inisiasi) */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
           <Sliders className="w-4 h-4 text-blue-600" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-slate-900">
@@ -285,7 +286,7 @@ export function ProjectSettings({
       </section>
 
       {/* 2. Penanggung Jawab & Divisi */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-blue-600" aria-hidden="true" />
@@ -379,7 +380,7 @@ export function ProjectSettings({
       </section>
 
       {/* 3. Kalender & Rentang Waktu Fleksibel */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-blue-600" aria-hidden="true" />
@@ -402,7 +403,7 @@ export function ProjectSettings({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label
               htmlFor="cfg-start"
@@ -501,7 +502,7 @@ export function ProjectSettings({
       </section>
 
       {/* 4. Ambang Pemantauan & Evaluasi */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h3 className="text-sm font-semibold text-slate-900">
             Parameter Evaluasi &amp; Ambang Risiko
@@ -511,7 +512,7 @@ export function ProjectSettings({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label
               htmlFor="cfg-duesoon"
@@ -596,6 +597,7 @@ export function ProjectSettings({
           </div>
         </div>
       </section>
+      </div>
     </form>
   );
 }

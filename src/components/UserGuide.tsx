@@ -138,9 +138,9 @@ export function UserGuide({
   ];
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="w-full space-y-6">
       {/* Header */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Panduan Singkat Cara Pakai
@@ -149,11 +149,11 @@ export function UserGuide({
             Ikuti 4 langkah mudah ini untuk mulai mengatur dan memantau setiap proyek baru Anda.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenDeptManager}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
           >
             <Building2 className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
             <span>Kelola Divisi</span>
@@ -161,7 +161,7 @@ export function UserGuide({
           <button
             type="button"
             onClick={() => onGoToView("dashboard")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors cursor-pointer shadow-xs"
           >
             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Lihat Ringkasan</span>
@@ -170,13 +170,13 @@ export function UserGuide({
       </section>
 
       {/* 4 Langkah Mudah */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {steps.map((step) => {
           const Icon = step.icon;
           return (
             <div
               key={step.num}
-              className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between gap-4"
+              className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-5 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -207,7 +207,7 @@ export function UserGuide({
       </section>
 
       {/* Panduan Setting Resend, Fonnte & Autopilot */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
@@ -260,8 +260,8 @@ export function UserGuide({
         <div className="p-5 space-y-4">
           {setupTab === "resend" && (
             <div className="space-y-4">
-              <ol className="space-y-3 text-xs text-slate-700">
-                <li className="flex items-start gap-3">
+              <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     1
                   </span>
@@ -272,7 +272,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     2
                   </span>
@@ -283,11 +283,11 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 lg:col-span-2">
                   <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     3
                   </span>
-                  <div className="space-y-1.5 leading-relaxed">
+                  <div className="space-y-1.5 leading-relaxed flex-1">
                     <div className="font-semibold text-slate-900">Pilih Mode Pengirim (Uji Coba vs Produksi)</div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-0.5">
                       <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1">
@@ -305,7 +305,7 @@ export function UserGuide({
                     </div>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     4
                   </span>
@@ -316,7 +316,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     5
                   </span>
@@ -333,8 +333,8 @@ export function UserGuide({
 
           {setupTab === "fonnte" && (
             <div className="space-y-4">
-              <ol className="space-y-3 text-xs text-slate-700">
-                <li className="flex items-start gap-3">
+              <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     1
                   </span>
@@ -345,7 +345,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     2
                   </span>
@@ -356,7 +356,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     3
                   </span>
@@ -367,7 +367,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     4
                   </span>
@@ -378,7 +378,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     5
                   </span>
@@ -389,7 +389,7 @@ export function UserGuide({
                     </p>
                   </div>
                 </li>
-                <li className="flex items-start gap-3">
+                <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
                   <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono font-bold text-[11px] flex items-center justify-center shrink-0">
                     6
                   </span>
@@ -528,7 +528,7 @@ export function UserGuide({
       </section>
 
       {/* 5 Tahap Proyek (PMBOK Sederhana) */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             5 Tahap Proyek (Versi Sederhana)
@@ -557,8 +557,9 @@ export function UserGuide({
         </div>
       </section>
 
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {/* Arti Warna Status */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+      <section className="xl:col-span-5 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
             Arti Warna & Status Pekerjaan
@@ -566,7 +567,7 @@ export function UserGuide({
           <button
             type="button"
             onClick={onOpenResetModal}
-            className="text-xs font-medium text-blue-600 hover:underline"
+            className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
           >
             Cadangan & Reset Data
           </button>
@@ -577,10 +578,10 @@ export function UserGuide({
             return (
               <div
                 key={item.status}
-                className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4"
+                className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
               >
                 <span
-                  className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded border w-44 shrink-0 ${cfg.bg} ${cfg.text} ${cfg.border}`}
+                  className={`inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded border w-40 shrink-0 ${cfg.bg} ${cfg.text} ${cfg.border}`}
                 >
                   {STATUS_LABELS[item.status]}
                 </span>
@@ -594,11 +595,11 @@ export function UserGuide({
       </section>
 
       {/* Tanya Jawab Umum */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+      <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-3">
         <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
           Pertanyaan yang Sering Ditanyakan
         </h3>
-        <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+        <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
           {FAQS.map((faq, idx) => {
             const isOpen = openFaq === idx;
             return (
@@ -606,7 +607,7 @@ export function UserGuide({
                 <button
                   type="button"
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs font-semibold text-slate-900 hover:bg-slate-50 transition-colors"
+                  className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs font-semibold text-slate-900 hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <span>{faq.q}</span>
                   {isOpen ? (
@@ -625,6 +626,7 @@ export function UserGuide({
           })}
         </div>
       </section>
+      </div>
     </div>
   );
 }

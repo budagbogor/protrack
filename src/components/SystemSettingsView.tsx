@@ -475,14 +475,14 @@ export function SystemSettingsView({
   ];
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="w-full space-y-6">
       {/* Header Summary */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-blue-600/10 text-blue-700 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900">
               Pusat Pengaturan Sistem &amp; Kredensial
             </h2>
@@ -495,7 +495,7 @@ export function SystemSettingsView({
           type="button"
           onClick={() => void loadMessagingStatus()}
           disabled={loadingMsgCfg}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200/90 rounded-lg hover:bg-slate-100 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingMsgCfg ? "animate-spin" : ""}`} />
           <span>Muat Ulang Status</span>
@@ -503,7 +503,7 @@ export function SystemSettingsView({
       </section>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center gap-1 overflow-x-auto">
         {tabs.map((item) => {
           const Icon = item.icon;
           const isActive = tab === item.id;
@@ -512,13 +512,13 @@ export function SystemSettingsView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
-                  ? "bg-blue-600 text-white border-blue-600"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{item.label}</span>
               {item.badge && (
                 <span
@@ -540,86 +540,128 @@ export function SystemSettingsView({
 
       {/* TAB 1: AI Provider & Model */}
       {tab === "ai" && (
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-blue-600" />
-                <span>Provider, Base URL, API Key &amp; Model AI</span>
-              </h3>
-              <p className="text-xs text-slate-500">
-                Mendukung Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, dan Custom / Ollama.
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <section className="xl:col-span-8 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-blue-600" />
+                  <span>Provider, Base URL, API Key &amp; Model AI</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Mendukung Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, dan Custom / Ollama.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border shrink-0 ${
+                  aiConfigStatus?.configured
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-amber-50 text-amber-800 border-amber-200"
+                }`}
+              >
+                {aiConfigStatus?.configured ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                )}
+                <span>{aiConfigStatus?.configured ? "AI Aktif Global" : "Belum Dikonfigurasi"}</span>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Provider Aktif</div>
+                <div className="font-bold text-slate-900">
+                  {aiConfigStatus?.providerLabel || "Google Gemini"}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Model AI</div>
+                <div className="font-mono font-bold text-slate-900 truncate">
+                  {aiConfigStatus?.model || "-"}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Sumber Kredensial</div>
+                <div className="font-semibold text-slate-900">
+                  {aiConfigStatus?.source === "vault"
+                    ? "Neon Encrypted Vault"
+                    : aiConfigStatus?.source === "env"
+                    ? "Env Server (Global)"
+                    : "Belum Ada"}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Fingerprint &amp; Webhook</div>
+                <div className="font-mono text-slate-700 truncate">
+                  {aiConfigStatus?.keyFingerprint || "Tanpa Key"} ·{" "}
+                  {aiConfigStatus?.webhookConfigured ? "Webhook Aktif" : "No Webhook"}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={onOpenAiProviderModal}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer shadow-xs"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Atur / Uji Koneksi Provider &amp; API Key AI</span>
+              </button>
+              <p className="text-[11px] text-slate-500">
+                Wajib <strong>Uji Koneksi AI</strong> berhasil sebelum menyimpan kunci baru (write-only AES-256-GCM).
               </p>
             </div>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border ${
-                aiConfigStatus?.configured
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-amber-50 text-amber-800 border-amber-200"
-              }`}
-            >
-              {aiConfigStatus?.configured ? (
-                <Lock className="w-3.5 h-3.5" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5" />
-              )}
-              <span>{aiConfigStatus?.configured ? "AI Aktif Global" : "Belum Dikonfigurasi"}</span>
-            </span>
-          </div>
+          </section>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-500">Provider Aktif</div>
-              <div className="font-bold text-slate-900">
-                {aiConfigStatus?.providerLabel || "Google Gemini"}
-              </div>
+          <aside className="xl:col-span-4 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h3 className="text-sm font-bold text-slate-900">
+                Arsitektur Keamanan &amp; Cakupan Global
+              </h3>
             </div>
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-500">Model AI</div>
-              <div className="font-mono font-bold text-slate-900 truncate">
-                {aiConfigStatus?.model || "-"}
-              </div>
+            <ul className="space-y-3 text-xs text-slate-600 leading-relaxed">
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-900">Write-Only AES-256-GCM:</strong> API key dienkripsi sebelum disimpan ke Neon DB dan tidak pernah dikirim ulang ke browser.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-900">Berlaku Global &amp; Serverless:</strong> Satu konfigurasi aktif otomatis dipakai seluruh proyek, pengguna, dan instance Vercel.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-slate-900">Multi-Provider Fleksibel:</strong> Bebas berpindah antara Gemini, OpenAI, OpenRouter, Claude, DeepSeek, Groq, atau Ollama lokal.
+                </span>
+              </li>
+            </ul>
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap gap-1.5">
+              {["Gemini", "OpenAI", "OpenRouter", "Claude", "DeepSeek", "Groq", "Ollama"].map((name) => (
+                <span
+                  key={name}
+                  className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 rounded-full"
+                >
+                  {name}
+                </span>
+              ))}
             </div>
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-500">Sumber Kredensial</div>
-              <div className="font-semibold text-slate-900">
-                {aiConfigStatus?.source === "vault"
-                  ? "Neon Encrypted Vault"
-                  : aiConfigStatus?.source === "env"
-                  ? "Env Server (Global)"
-                  : "Belum Ada"}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-500">Fingerprint &amp; Webhook</div>
-              <div className="font-mono text-slate-700 truncate">
-                {aiConfigStatus?.keyFingerprint || "Tanpa Key"} ·{" "}
-                {aiConfigStatus?.webhookConfigured ? "Webhook Aktif" : "No Webhook"}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onOpenAiProviderModal}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Atur / Uji Koneksi Provider &amp; API Key AI</span>
-            </button>
-            <p className="text-[11px] text-slate-500">
-              Wajib <strong>Uji Koneksi AI</strong> berhasil sebelum menyimpan kunci baru (write-only AES-256-GCM).
-            </p>
-          </div>
-        </section>
+          </aside>
+        </div>
       )}
 
       {/* TAB 2: Email (Resend), WhatsApp (Fonnte) & Autopilot */}
       {tab === "messaging" && (
-        <div className="space-y-5">
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           {/* Email Resend Config */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-blue-600" />
@@ -815,7 +857,7 @@ export function SystemSettingsView({
           </section>
 
           {/* WhatsApp Fonnte Config */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <MessageCircle className="w-4 h-4 text-emerald-600" />
@@ -986,9 +1028,10 @@ export function SystemSettingsView({
               </div>
             )}
           </section>
+          </div>
 
           {/* Autopilot Execution & Logs */}
-          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bot className="w-4 h-4 text-slate-700" />
@@ -1109,7 +1152,7 @@ export function SystemSettingsView({
 
       {/* TAB 3: Neon DB & Cloud */}
       {tab === "neon" && (
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1190,8 +1233,8 @@ export function SystemSettingsView({
 
       {/* TAB 4: Cadangan & Reset Data */}
       {tab === "backup" && (
-        <div className="space-y-4">
-          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Database className="w-4 h-4 text-blue-600" />
@@ -1201,42 +1244,57 @@ export function SystemSettingsView({
                 Simpan laporan eksekutif PDF atau cadangkan/impor rencana kerja dalam format Excel (.xlsx).
               </p>
             </div>
-            <div className="flex flex-wrap gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
                 onClick={onExportPdf}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-lg cursor-pointer"
+                className="flex flex-col items-start gap-2.5 p-4 text-left bg-rose-50/50 border border-rose-200/80 hover:bg-rose-50 rounded-xl cursor-pointer transition-colors"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Unduh Laporan PDF</span>
+                <div className="w-9 h-9 rounded-lg bg-white border border-rose-200 text-rose-600 flex items-center justify-center">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">Laporan PDF</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Ringkasan grafik &amp; analisa</div>
+                </div>
               </button>
               <button
                 type="button"
                 onClick={onExportExcel}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg cursor-pointer"
+                className="flex flex-col items-start gap-2.5 p-4 text-left bg-emerald-50/50 border border-emerald-200/80 hover:bg-emerald-50 rounded-xl cursor-pointer transition-colors"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Ekspor Excel (.xlsx)</span>
+                <div className="w-9 h-9 rounded-lg bg-white border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">Ekspor Excel</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Cadangan lengkap (.xlsx)</div>
+                </div>
               </button>
               <button
                 type="button"
                 onClick={onImportExcelClick}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                className="flex flex-col items-start gap-2.5 p-4 text-left bg-slate-50/80 border border-slate-200/90 hover:bg-slate-100/80 rounded-xl cursor-pointer transition-colors"
               >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Impor Excel (.xlsx)</span>
+                <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-700 flex items-center justify-center">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900">Impor Excel</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Pulihkan rencana (.xlsx)</div>
+                </div>
               </button>
             </div>
           </section>
 
-          <section className="bg-red-50/70 border border-red-200 rounded-xl p-6 space-y-3">
+          <section className="xl:col-span-5 bg-red-50/70 border border-red-200 rounded-xl p-6 space-y-4">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div>
                 <h3 className="text-sm font-bold text-red-900">
                   Reset &amp; Hapus Seluruh Data Proyek
                 </h3>
-                <p className="text-xs text-red-800 mt-0.5 leading-relaxed">
+                <p className="text-xs text-red-800 mt-1 leading-relaxed">
                   Tindakan ini akan menghapus seluruh proyek dan rencana kerja ({projectsCount} proyek, {tasksCount} rencana aktif) secara permanen dari Neon DB. Pastikan Anda sudah mengekspor cadangan Excel/PDF bila diperlukan.
                 </p>
               </div>
