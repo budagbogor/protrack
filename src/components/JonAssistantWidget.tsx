@@ -274,15 +274,7 @@ export function JonAssistantWidget({
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-sm font-bold tracking-tight">Jon</span>
-              <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded-full bg-lime-400/20 text-lime-300 border border-lime-400/40 whitespace-nowrap">
-                Pakar 10+ Thn
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-300 truncate">
-              PMBOK · MS Project · Live Neon DB
-            </p>
+            <span className="font-display text-sm font-bold tracking-tight truncate block">Jon</span>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
