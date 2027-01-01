@@ -3,9 +3,14 @@ import {
   AlertTriangle,
   Building2,
   Check,
+  FileSpreadsheet,
   History,
+  MessageSquare,
+  Pencil,
   Plus,
+  Send,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -15,15 +20,36 @@ import {
   PRIORITY_OPTIONS,
   PmbokPhase,
   ProjectConfig,
+  TaskComment,
+  TaskCommentKind,
   TaskPriority,
   TaskStatus,
+  TeamMember,
+  WorkdaysMode,
 } from "../types/actionPlan";
-import { clampDateToRange, formatDateIndo } from "../utils/trackerAnalytics";
+import {
+  addDaysToDate,
+  clampDateToRange,
+  formatDateIndo,
+  getBaselineVarianceDays,
+} from "../utils/trackerAnalytics";
+import {
+  addWorkdaysSkippingHolidays,
+  countWorkdaysExcludingHolidays,
+} from "../utils/idHolidays";
 import { StatusIndicator } from "./StatusBadge";
 
 interface UpdateProgressModalProps {
   task: ActionTask | null;
   simulatedDate: string;
+  currentActorName?: string;
+  currentActorRole?: string;
+  teamMembers?: TeamMember[];
+  workdaysMode?: WorkdaysMode;
+  onAddComment?: (
+    taskId: string,
+    comment: Omit<TaskComment, "id" | "createdAt">
+  ) => void;
   onClose: () => void;
   onSave: (
     taskId: string,
@@ -33,6 +59,8 @@ interface UpdateProgressModalProps {
       note: string;
       blockerNote: string;
       updatedBy: string;
+      startDate?: string;
+      deadline?: string;
     }
   ) => void;
 }
@@ -40,26 +68,59 @@ interface UpdateProgressModalProps {
 export function UpdateProgressModal({
   task,
   simulatedDate,
+  currentActorName,
+  currentActorRole,
+  teamMembers = [],
+  workdaysMode = "mon-fri",
+  onAddComment,
   onClose,
   onSave,
 }: UpdateProgressModalProps) {
+  const [tab, setTab] = useState<"progress" | "discussion" | "history">("progress");
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<TaskStatus>("In Progress");
   const [note, setNote] = useState("");
   const [blockerNote, setBlockerNote] = useState("");
   const [updatedBy, setUpdatedBy] = useState("");
+  const [adjStart, setAdjStart] = useState("");
+  const [adjDeadline, setAdjDeadline] = useState("");
+  const [adjDuration, setAdjDuration] = useState(1);
+
+  const [commentAuthor, setCommentAuthor] = useState("");
+  const [commentKind, setCommentKind] = useState<TaskCommentKind>("response");
+  const [commentText, setCommentText] = useState("");
 
   useEffect(() => {
     if (task) {
+      setTab("progress");
       setProgress(task.progress);
       setStatus(task.status);
       setNote(task.lastUpdateNote || "");
       setBlockerNote(task.blockerNote || "");
-      setUpdatedBy(task.pic);
+      setUpdatedBy(currentActorName && currentActorName !== "Manajemen / PMO" ? currentActorName : task.pic);
+      setAdjStart(task.startDate);
+      setAdjDeadline(task.deadline);
+      setAdjDuration(
+        Math.max(1, countWorkdaysExcludingHolidays(task.startDate, task.deadline, workdaysMode))
+      );
+      setCommentAuthor(currentActorName || task.pic || "Tim");
+      setCommentKind("response");
+      setCommentText("");
     }
-  }, [task]);
+    // Only reset tab and unsaved fields when opening a DIFFERENT task
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id]);
 
   if (!task) return null;
+
+  const comments = task.comments || [];
+  const baseStart = task.baselineStartDate || task.startDate;
+  const baseEnd = task.baselineDeadline || task.deadline;
+  const previewVariance = getBaselineVarianceDays({
+    ...task,
+    baselineDeadline: baseEnd,
+    deadline: adjDeadline || task.deadline,
+  });
 
   const handleProgressChange = (val: number) => {
     setProgress(val);
@@ -80,7 +141,21 @@ export function UpdateProgressModal({
       note: note.trim() || "Pembaruan progres rencana kerja.",
       blockerNote: blockerNote.trim(),
       updatedBy: updatedBy.trim() || task.pic,
+      startDate: adjStart || task.startDate,
+      deadline: adjDeadline || task.deadline,
     });
+  };
+
+  const handlePostComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddComment || !commentText.trim()) return;
+    onAddComment(task.id, {
+      authorName: commentAuthor.trim() || currentActorName || "Anggota Tim",
+      authorRole: currentActorRole || undefined,
+      kind: commentKind,
+      message: commentText.trim(),
+    });
+    setCommentText("");
   };
 
   return (
@@ -121,185 +196,412 @@ export function UpdateProgressModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-5">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="progress-range"
-                className="text-sm font-medium text-slate-800"
-              >
-                Persentase Realisasi
-              </label>
-              <span className="font-mono text-xl font-bold text-blue-700 tabular-nums">
-                {progress}%
-              </span>
+        {/* 3-Tab Header */}
+        <div className="px-6 pt-2.5 border-b border-slate-200 flex items-center gap-4 text-xs font-semibold bg-white shrink-0">
+          <button
+            type="button"
+            onClick={() => setTab("progress")}
+            className={`pb-2.5 border-b-2 transition-colors cursor-pointer ${
+              tab === "progress"
+                ? "border-blue-600 text-blue-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Progres &amp; Jadwal
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("discussion")}
+            className={`pb-2.5 border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              tab === "discussion"
+                ? "border-blue-600 text-blue-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Diskusi &amp; Saran ({comments.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("history")}
+            className={`pb-2.5 border-b-2 transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              tab === "history"
+                ? "border-blue-600 text-blue-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Riwayat ({task.logs.length})</span>
+          </button>
+        </div>
+
+        {tab === "progress" && (
+          <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="progress-range"
+                  className="text-sm font-medium text-slate-800"
+                >
+                  Persentase Realisasi
+                </label>
+                <span className="font-mono text-xl font-bold text-blue-700 tabular-nums">
+                  {progress}%
+                </span>
+              </div>
+              <input
+                id="progress-range"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={progress}
+                onChange={(e) => handleProgressChange(Number(e.target.value))}
+                className="w-full progress-slider"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                {[0, 25, 50, 75, 100].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleProgressChange(preset)}
+                    className={`px-3 py-1 text-xs font-mono font-medium rounded border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      progress === preset
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
             </div>
-            <input
-              id="progress-range"
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={progress}
-              onChange={(e) => handleProgressChange(Number(e.target.value))}
-              className="w-full progress-slider"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              {[0, 25, 50, 75, 100].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => handleProgressChange(preset)}
-                  className={`px-3 py-1 text-xs font-mono font-medium rounded border transition-colors whitespace-nowrap shrink-0 ${
-                    progress === preset
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="task-status-select"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Status Pelaksanaan
+                </label>
+                <select
+                  id="task-status-select"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                >
+                  <option value="Not Started">Belum Mulai (Not Started)</option>
+                  <option value="In Progress">Sedang Berjalan (In Progress)</option>
+                  <option value="At Risk">Berisiko / Tertunda (At Risk)</option>
+                  <option value="Overdue">Terlambat / Terkendala (Overdue)</option>
+                  <option value="Completed">Selesai (Completed)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="updated-by-input"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Diperbarui Oleh (PIC)
+                </label>
+                <input
+                  id="updated-by-input"
+                  type="text"
+                  list="team-members-datalist"
+                  value={updatedBy}
+                  onChange={(e) => setUpdatedBy(e.target.value)}
+                  placeholder="Nama penanggung jawab"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                  required
+                />
+                <datalist id="team-members-datalist">
+                  {teamMembers.map((m) => (
+                    <option key={m.id} value={m.name}>
+                      {m.role} — {m.department}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            {/* Flexible Schedule Adjustment with Baseline Comparison */}
+            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-800">
+                  Penyesuaian Jadwal (Baseline Tetap Terjaga)
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                    previewVariance > 0
+                      ? "bg-red-50 text-red-700 border-red-200"
+                      : previewVariance < 0
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-white text-slate-600 border-slate-200"
                   }`}
                 >
-                  {preset}%
-                </button>
-              ))}
+                  {previewVariance > 0
+                    ? `+${previewVariance} hari dari baseline`
+                    : previewVariance < 0
+                    ? `${previewVariance} hari lebih cepat`
+                    : "Sesuai baseline"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">Mulai</label>
+                  <input
+                    type="date"
+                    value={adjStart}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAdjStart(next);
+                      if (next) {
+                        setAdjDeadline(
+                          addWorkdaysSkippingHolidays(next, adjDuration || 1, workdaysMode)
+                        );
+                      }
+                    }}
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">Durasi (Hari Kerja)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={730}
+                    value={adjDuration}
+                    onChange={(e) => {
+                      const safe = Math.max(1, Math.min(730, Math.round(Number(e.target.value) || 1)));
+                      setAdjDuration(safe);
+                      if (adjStart) {
+                        setAdjDeadline(addWorkdaysSkippingHolidays(adjStart, safe, workdaysMode));
+                      }
+                    }}
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">Target Selesai</label>
+                  <input
+                    type="date"
+                    min={adjStart || undefined}
+                    value={adjDeadline}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAdjDeadline(next);
+                      if (next && adjStart && next >= adjStart) {
+                        setAdjDuration(
+                          Math.max(1, countWorkdaysExcludingHolidays(adjStart, next, workdaysMode))
+                        );
+                      }
+                    }}
+                    className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-500 font-mono">
+                Baseline awal: {formatDateIndo(baseStart, true)} – {formatDateIndo(baseEnd, true)}
+              </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
-                htmlFor="task-status-select"
+                htmlFor="update-note-input"
                 className="block text-sm font-medium text-slate-700 mb-1.5"
               >
-                Status Pelaksanaan
+                Catatan Realisasi Terkini
               </label>
-              <select
-                id="task-status-select"
-                value={status}
-                onChange={(e) => setStatus(e.target.value as TaskStatus)}
+              <textarea
+                id="update-note-input"
+                rows={2}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Ringkasan pencapaian terkini"
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-              >
-                <option value="Not Started">Belum Mulai (Not Started)</option>
-                <option value="In Progress">Sedang Berjalan (In Progress)</option>
-                <option value="At Risk">Berisiko / Tertunda (At Risk)</option>
-                <option value="Overdue">Terlambat / Terkendala (Overdue)</option>
-                <option value="Completed">Selesai (Completed)</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="updated-by-input"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
-              >
-                Diperbarui Oleh (PIC)
-              </label>
-              <input
-                id="updated-by-input"
-                type="text"
-                value={updatedBy}
-                onChange={(e) => setUpdatedBy(e.target.value)}
-                placeholder="Nama penanggung jawab"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                required
               />
             </div>
-          </div>
 
-          <div>
-            <label
-              htmlFor="update-note-input"
-              className="block text-sm font-medium text-slate-700 mb-1.5"
-            >
-              Catatan Realisasi Terkini
-            </label>
-            <textarea
-              id="update-note-input"
-              rows={2}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Ringkasan pencapaian terkini"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="blocker-note-input"
-              className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1.5"
-            >
-              <AlertTriangle className="w-4 h-4 text-amber-600" aria-hidden="true" />
-              <span>Kendala / Hambatan (Opsional)</span>
-            </label>
-            <textarea
-              id="blocker-note-input"
-              rows={2}
-              value={blockerNote}
-              onChange={(e) => setBlockerNote(e.target.value)}
-              placeholder="Catat kendala teknis atau operasional apabila ada"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-            />
-          </div>
-
-          <div className="pt-3 border-t border-slate-200">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2.5">
-              <History className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Riwayat Pembaruan ({task.logs.length})</span>
+            <div>
+              <label
+                htmlFor="blocker-note-input"
+                className="flex items-center gap-1.5 text-sm font-medium text-slate-700 mb-1.5"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600" aria-hidden="true" />
+                <span>Kendala / Hambatan (Opsional)</span>
+              </label>
+              <textarea
+                id="blocker-note-input"
+                rows={2}
+                value={blockerNote}
+                onChange={(e) => setBlockerNote(e.target.value)}
+                placeholder="Catat kendala teknis atau operasional apabila ada"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+              />
             </div>
-            {task.logs.length === 0 ? (
-              <p className="text-xs text-slate-500 py-2">
-                Belum ada riwayat pembaruan.
-              </p>
+
+            <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                Tanggal acuan: {formatDateIndo(simulatedDate, true)}
+              </span>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                  <span>Simpan</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {tab === "discussion" && (
+          <div className="overflow-y-auto px-6 py-5 space-y-4">
+            {comments.length === 0 ? (
+              <div className="py-8 text-center rounded-lg border border-dashed border-slate-200 text-xs text-slate-500">
+                Belum ada tanggapan atau saran tim. Tulis komentar pertama di bawah.
+              </div>
             ) : (
-              <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                {task.logs.map((log) => (
+              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                {comments.map((c) => (
                   <div
-                    key={log.id}
-                    className="flex items-start justify-between gap-3 py-2 px-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs"
+                    key={c.id}
+                    className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1"
                   >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex items-center gap-2 text-slate-700 font-medium">
-                        <span>{log.updatedBy}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-500 tabular-nums">
-                          {log.timestamp}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-slate-900">{c.authorName}</span>
+                        {c.authorRole && (
+                          <span className="text-[10px] text-slate-500">({c.authorRole})</span>
+                        )}
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                            c.kind === "escalation"
+                              ? "bg-red-100 text-red-700"
+                              : c.kind === "suggestion"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-200 text-slate-700"
+                          }`}
+                        >
+                          {c.kind === "escalation"
+                            ? "Eskalasi"
+                            : c.kind === "suggestion"
+                            ? "Saran"
+                            : "Tanggapan"}
                         </span>
                       </div>
-                      <p className="text-slate-600 leading-relaxed">{log.note}</p>
-                    </div>
-                    <div className="shrink-0 text-right space-y-1">
-                      <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                        {log.previousProgress}% → {log.newProgress}%
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {new Date(c.createdAt).toLocaleString("id-ID", {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </span>
-                      <div>
-                        <StatusIndicator status={log.status} />
-                      </div>
                     </div>
+                    <p className="text-slate-700 leading-relaxed whitespace-pre-line">
+                      {c.message}
+                    </p>
                   </div>
                 ))}
               </div>
             )}
-          </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-            <span className="text-xs text-slate-500 font-mono tabular-nums">
-              Tanggal acuan: {formatDateIndo(simulatedDate, true)}
-            </span>
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Check className="w-4 h-4" aria-hidden="true" />
-                <span>Simpan</span>
-              </button>
-            </div>
+            <form
+              onSubmit={handlePostComment}
+              className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  list="team-members-datalist-comment"
+                  value={commentAuthor}
+                  onChange={(e) => setCommentAuthor(e.target.value)}
+                  placeholder="Nama pengirim"
+                  className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                />
+                <datalist id="team-members-datalist-comment">
+                  {teamMembers.map((m) => (
+                    <option key={m.id} value={m.name} />
+                  ))}
+                </datalist>
+                <select
+                  value={commentKind}
+                  onChange={(e) => setCommentKind(e.target.value as TaskCommentKind)}
+                  className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
+                >
+                  <option value="response">Tanggapan Tim</option>
+                  <option value="suggestion">Saran / Masukan</option>
+                  <option value="escalation">Eskalasi Risiko</option>
+                </select>
+              </div>
+              <textarea
+                rows={2}
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Tulis respon, saran perbaikan, atau eskalasi untuk rencana kerja ini..."
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!commentText.trim() || !onAddComment}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Kirim Komentar</span>
+                </button>
+              </div>
+            </form>
           </div>
-        </form>
+        )}
+
+        {tab === "history" && (
+          <div className="overflow-y-auto px-6 py-5 space-y-2">
+            {task.logs.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Belum ada riwayat pembaruan.
+              </p>
+            ) : (
+              task.logs.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-start justify-between gap-3 py-2.5 px-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2 text-slate-700 font-medium">
+                      <span>{log.updatedBy}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono text-slate-500 tabular-nums">
+                        {log.timestamp}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 leading-relaxed">{log.note}</p>
+                  </div>
+                  <div className="shrink-0 text-right space-y-1">
+                    <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                      {log.previousProgress}% → {log.newProgress}%
+                    </span>
+                    <div>
+                      <StatusIndicator status={log.status} />
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -309,6 +611,7 @@ interface TaskFormModalProps {
   isOpen: boolean;
   editingTask: ActionTask | null;
   departments: string[];
+  teamMembers?: TeamMember[];
   defaultDepartment: Department;
   projectConfig: ProjectConfig;
   onQuickAddDepartment: (name: string) => boolean;
@@ -323,6 +626,7 @@ export function TaskFormModal({
   isOpen,
   editingTask,
   departments,
+  teamMembers = [],
   defaultDepartment,
   projectConfig,
   onQuickAddDepartment,
@@ -375,10 +679,18 @@ export function TaskFormModal({
         setPhase("Perencanaan");
         setPic("");
         setStartDate(
-          clampDateToRange("2027-02-10", projectConfig.startDate, projectConfig.endDate)
+          clampDateToRange(
+            projectConfig.startDate,
+            projectConfig.startDate,
+            projectConfig.endDate
+          )
         );
         setDeadline(
-          clampDateToRange("2027-03-10", projectConfig.startDate, projectConfig.endDate)
+          clampDateToRange(
+            addDaysToDate(projectConfig.startDate, 30),
+            projectConfig.startDate,
+            projectConfig.endDate
+          )
         );
         setPriority(projectConfig.defaultPriority);
         setStatus("Not Started");
@@ -553,18 +865,44 @@ export function TaskFormModal({
               </label>
               <input
                 type="text"
+                list="task-pic-datalist"
                 value={pic}
                 onChange={(e) => setPic(e.target.value)}
-                placeholder="Nama lengkap penanggung jawab"
+                placeholder="Ketik nama atau pilih dari tim..."
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
                 required
               />
+              <datalist id="task-pic-datalist">
+                {teamMembers.map((m) => (
+                  <option key={m.id} value={m.name}>
+                    {m.role} — {m.department}
+                  </option>
+                ))}
+              </datalist>
+              {teamMembers.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {teamMembers.slice(0, 8).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPic(m.name)}
+                      className={`px-2 py-0.5 text-[10px] rounded-full border cursor-pointer ${
+                        pic === m.name
+                          ? "bg-blue-600 text-white border-blue-600"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-400"
+                      }`}
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              Fase PMBOK
+              Fase Proyek
             </label>
             <select
               value={phase}
@@ -715,6 +1053,7 @@ interface DepartmentModalProps {
   tasks: ActionTask[];
   onClose: () => void;
   onAddDepartment: (name: string) => boolean;
+  onRenameDepartment: (oldName: string, newName: string) => boolean;
   onRemoveDepartment: (name: string) => boolean;
 }
 
@@ -724,15 +1063,20 @@ export function DepartmentModal({
   tasks,
   onClose,
   onAddDepartment,
+  onRenameDepartment,
   onRemoveDepartment,
 }: DepartmentModalProps) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const [editingDept, setEditingDept] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
 
   useEffect(() => {
     if (isOpen) {
       setName("");
       setError("");
+      setEditingDept(null);
+      setEditValue("");
     }
   }, [isOpen]);
 
@@ -820,31 +1164,103 @@ export function DepartmentModal({
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
               {departments.map((dept) => {
                 const count = tasks.filter((t) => t.department === dept).length;
+                const isEditing = editingDept === dept;
                 return (
                   <div
                     key={dept}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 bg-white text-sm"
+                    className="px-4 py-2.5 flex items-center justify-between gap-2 bg-white text-sm"
                   >
-                    <div className="min-w-0">
-                      <span className="font-medium text-slate-900">{dept}</span>
-                      <span className="ml-2 text-xs font-mono text-slate-500 tabular-nums">
-                        ({count} item)
-                      </span>
-                    </div>
-                    {count === 0 && departments.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveDepartment(dept)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                        title="Hapus departemen"
-                        aria-label={`Hapus ${dept}`}
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const trimmed = editValue.trim();
+                          if (!trimmed) {
+                            setError("Nama departemen tidak boleh kosong.");
+                            return;
+                          }
+                          if (trimmed === dept) {
+                            setEditingDept(null);
+                            return;
+                          }
+                          const ok = onRenameDepartment(dept, trimmed);
+                          if (ok) {
+                            setEditingDept(null);
+                            setError("");
+                          } else {
+                            setError(`Departemen "${trimmed}" sudah terdaftar.`);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 flex-1 min-w-0"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        <input
+                          type="text"
+                          value={editValue}
+                          onChange={(e) => {
+                            setEditValue(e.target.value);
+                            setError("");
+                          }}
+                          autoFocus
+                          className="flex-1 min-w-0 px-2.5 py-1 text-xs border border-blue-400 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        />
+                        <button
+                          type="submit"
+                          title="Simpan perubahan"
+                          className="p-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingDept(null);
+                            setError("");
+                          }}
+                          title="Batal"
+                          className="p-1.5 text-slate-500 hover:bg-slate-100 rounded cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
                     ) : (
-                      <span className="text-[11px] text-slate-400">
-                        {count > 0 ? "Aktif" : "Default"}
-                      </span>
+                      <>
+                        <div className="min-w-0 truncate">
+                          <span className="font-medium text-slate-900">{dept}</span>
+                          <span className="ml-2 text-xs font-mono text-slate-500 tabular-nums">
+                            ({count} item)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDept(dept);
+                              setEditValue(dept);
+                              setError("");
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                            title="Ubah nama departemen"
+                            aria-label={`Ubah nama ${dept}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          {count === 0 && departments.length > 1 ? (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveDepartment(dept)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                              title="Hapus departemen"
+                              aria-label={`Hapus ${dept}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 px-1">
+                              {count > 0 ? "Aktif" : "Default"}
+                            </span>
+                          )}
+                        </div>
+                      </>
                     )}
                   </div>
                 );
@@ -861,28 +1277,26 @@ interface DataManagementModalProps {
   isOpen: boolean;
   totalTasks: number;
   onClose: () => void;
-  onExportCSV: () => void;
-  onExportJSON: () => void;
+  onExportExcel: () => void;
   onImportClick: () => void;
   onClearAll: (resetDepartments: boolean) => void;
-  onRestoreSeed: () => void;
 }
 
 export function DataManagementModal({
   isOpen,
   totalTasks,
   onClose,
-  onExportCSV,
-  onExportJSON,
+  onExportExcel,
   onImportClick,
   onClearAll,
-  onRestoreSeed,
 }: DataManagementModalProps) {
   const [resetDepts, setResetDepts] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setResetDepts(false);
+      setConfirmClear(false);
     }
   }, [isOpen]);
 
@@ -916,31 +1330,29 @@ export function DataManagementModal({
         <div className="p-6 space-y-5 overflow-y-auto">
           <div className="space-y-2.5">
             <div className="text-xs font-semibold text-slate-700 uppercase tracking-wide">
-              Ekspor & Impor ({totalTasks} item)
+              Ekspor &amp; Impor Excel ({totalTasks} item)
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={onExportCSV}
-                className="px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100/70 transition-colors"
+                onClick={onExportExcel}
+                className="px-3.5 py-2.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100/80 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                Unduh CSV
-              </button>
-              <button
-                type="button"
-                onClick={onExportJSON}
-                className="px-3 py-2 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors"
-              >
-                Ekspor JSON
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Ekspor Excel (.xlsx)</span>
               </button>
               <button
                 type="button"
                 onClick={onImportClick}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                className="px-3.5 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                Impor JSON
+                <Upload className="w-4 h-4" />
+                <span>Impor Excel (.xlsx)</span>
               </button>
             </div>
+            <p className="text-[11px] text-slate-500">
+              Format <strong>.xlsx</strong> rapi kolom dan barisnya, siap dibuka di Microsoft Excel maupun Google Sheets.
+            </p>
           </div>
 
           <div className="border-t border-slate-200 pt-4 space-y-3">
@@ -951,10 +1363,10 @@ export function DataManagementModal({
             <div className="p-4 rounded-lg border border-red-200 bg-red-50/50 space-y-3">
               <div>
                 <h3 className="text-sm font-semibold text-red-900">
-                  Kosongkan Seluruh Rencana Kerja
+                  Hapus &amp; Reset Total Project
                 </h3>
                 <p className="text-xs text-red-800/80 mt-1">
-                  Menghapus seluruh data saat ini menjadi 0 item untuk pengisian data baru.
+                  Menghapus seluruh rencana kerja ({totalTasks} item → 0), mereset judul &amp; target Go-Live lama, dan mengosongkan cache browser sepenuhnya.
                 </p>
               </div>
 
@@ -968,32 +1380,39 @@ export function DataManagementModal({
                 <span>Kembalikan daftar departemen ke konfigurasi awal (6 departemen)</span>
               </label>
 
-              <button
-                type="button"
-                onClick={() => onClearAll(resetDepts)}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Hapus Semua Data Sekarang</span>
-              </button>
-            </div>
-
-            <div className="p-4 rounded-lg border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-900">
-                  Data Simulasi Awal
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Memuat 20 data simulasi awal.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onRestoreSeed}
-                className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
-              >
-                Muat Data Simulasi
-              </button>
+              {!confirmClear ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Reset &amp; Kosongkan Semua Data</span>
+                </button>
+              ) : (
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-semibold text-red-900">
+                    Konfirmasi: Yakin ingin mereset total project &amp; menghapus seluruh {totalTasks} rencana kerja?
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onClearAll(resetDepts)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Ya, Hapus Permanen</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

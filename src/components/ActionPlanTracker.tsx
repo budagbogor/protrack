@@ -6,6 +6,7 @@ import {
   Eye,
   Filter,
   Lock,
+  MessageSquare,
   Plus,
   Search,
   SlidersHorizontal,
@@ -26,6 +27,7 @@ import {
 import {
   buildProjectMonthSpans,
   formatDateIndo,
+  getBaselineVarianceDays,
   getEffectiveTaskFlag,
   getYearMonth,
 } from "../utils/trackerAnalytics";
@@ -44,6 +46,7 @@ interface ActionPlanTrackerProps {
   onOpenUpdateModal: (task: ActionTask) => void;
   onQuickProgressChange: (taskId: string, progress: number) => void;
   onDeleteTask: (taskId: string) => void;
+  onLockBaseline?: () => void;
   onSwitchToTimeline: () => void;
 }
 
@@ -60,6 +63,7 @@ export function ActionPlanTracker({
   onOpenUpdateModal,
   onQuickProgressChange,
   onDeleteTask,
+  onLockBaseline,
   onSwitchToTimeline,
 }: ActionPlanTrackerProps) {
   const [search, setSearch] = useState("");
@@ -73,6 +77,22 @@ export function ActionPlanTracker({
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [showOtherDeptsReadOnly, setShowOtherDeptsReadOnly] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<"deadline" | "progress_asc" | "progress_desc" | "priority">("deadline");
+
+  const priorityRank: Record<TaskPriority, number> = {
+    Kritis: 0,
+    Tinggi: 1,
+    Sedang: 2,
+    Rendah: 3,
+  };
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    deptFilter !== "ALL" ||
+    phaseFilter !== "ALL" ||
+    statusFilter !== "ALL" ||
+    monthFilter !== "ALL" ||
+    priorityFilter !== "ALL";
 
   useEffect(() => {
     setPhaseFilter(initialPhaseFilter);
@@ -121,6 +141,12 @@ export function ActionPlanTracker({
           const bMatch = b.department === activeScope ? 0 : 1;
           if (aMatch !== bMatch) return aMatch - bMatch;
         }
+        if (sortBy === "progress_asc") return a.progress - b.progress;
+        if (sortBy === "progress_desc") return b.progress - a.progress;
+        if (sortBy === "priority") {
+          const pDiff = priorityRank[a.priority] - priorityRank[b.priority];
+          if (pDiff !== 0) return pDiff;
+        }
         return a.deadline.localeCompare(b.deadline);
       });
   }, [
@@ -133,6 +159,7 @@ export function ActionPlanTracker({
     statusFilter,
     priorityFilter,
     search,
+    sortBy,
   ]);
 
   const resetFilters = () => {
@@ -161,6 +188,17 @@ export function ActionPlanTracker({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onLockBaseline && tasks.length > 0 && (
+              <button
+                type="button"
+                onClick={onLockBaseline}
+                title="Simpan jadwal saat ini sebagai acuan baseline"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5 text-slate-500" />
+                <span>Kunci Baseline</span>
+              </button>
+            )}
             <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
               <button
                 type="button"
@@ -203,10 +241,10 @@ export function ActionPlanTracker({
               setPhaseFilter(val);
               if (val === "ALL") onClearInitialPhaseFilter();
             }}
-            aria-label="Filter Fase PMBOK"
+            aria-label="Filter Fase Proyek"
             className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
           >
-            <option value="ALL">Semua Fase PMBOK</option>
+            <option value="ALL">Semua Fase</option>
             {PMBOK_PHASES.map((phase, idx) => (
               <option key={phase} value={phase}>
                 0{idx + 1}. {phase}
@@ -259,6 +297,22 @@ export function ActionPlanTracker({
             <option value="Not Started">Belum Mulai</option>
           </select>
 
+          <select
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(
+                e.target.value as "deadline" | "progress_asc" | "progress_desc" | "priority"
+              )
+            }
+            aria-label="Urutkan Rencana Kerja"
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
+          >
+            <option value="deadline">Urut: Tenggat Terdekat</option>
+            <option value="priority">Urut: Prioritas Tertinggi</option>
+            <option value="progress_asc">Urut: Progres Terendah</option>
+            <option value="progress_desc">Urut: Progres Tertinggi</option>
+          </select>
+
           <button
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
@@ -271,6 +325,16 @@ export function ActionPlanTracker({
             <Filter className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Filter Lanjutan</span>
           </button>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-2.5 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100/70 transition-colors whitespace-nowrap"
+            >
+              Reset Filter
+            </button>
+          )}
         </div>
 
         {showAdvancedFilters && (
@@ -419,6 +483,21 @@ export function ActionPlanTracker({
                         <div className="mt-1 font-semibold text-slate-900">
                           Selesai: {formatDateIndo(task.deadline, true)}
                         </div>
+                        {(() => {
+                          const slip = getBaselineVarianceDays(task);
+                          if (slip === 0) return null;
+                          return (
+                            <span
+                              className={`mt-1 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                slip > 0
+                                  ? "bg-red-50 text-red-700 border-red-200"
+                                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              }`}
+                            >
+                              {slip > 0 ? `+${slip}h vs baseline` : `${slip}h vs baseline`}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-3 align-top">
@@ -469,9 +548,15 @@ export function ActionPlanTracker({
                             <button
                               type="button"
                               onClick={() => onOpenUpdateModal(task)}
-                              className="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors whitespace-nowrap cursor-pointer"
                             >
-                              Perbarui
+                              <span>Perbarui</span>
+                              {(task.comments?.length || 0) > 0 && (
+                                <span className="inline-flex items-center gap-0.5 px-1 rounded bg-white/20 text-[10px]">
+                                  <MessageSquare className="w-2.5 h-2.5" />
+                                  {task.comments?.length}
+                                </span>
+                              )}
                             </button>
                             <button
                               type="button"

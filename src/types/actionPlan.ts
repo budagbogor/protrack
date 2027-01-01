@@ -37,6 +37,42 @@ export const PMBOK_PHASE_DESCRIPTIONS: Record<PmbokPhase, string> = {
 
 export type WorkdaysMode = "mon-fri" | "mon-sat" | "all-days";
 
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+  department: string;
+  email?: string;
+  phone?: string;
+  capacityPct?: number;
+}
+
+export type TaskCommentKind = "response" | "suggestion" | "escalation";
+
+export interface TaskComment {
+  id: string;
+  authorName: string;
+  authorRole?: string;
+  kind: TaskCommentKind;
+  message: string;
+  createdAt: string;
+}
+
+export interface TeamNotification {
+  id: string;
+  createdAt: string;
+  severity: "critical" | "warning" | "info";
+  recipientName: string;
+  recipientEmail?: string;
+  recipientPhone?: string;
+  department: string;
+  taskIds: string[];
+  title: string;
+  message: string;
+  read: boolean;
+  channels: Array<"in-app" | "browser" | "whatsapp" | "email" | "webhook">;
+}
+
 export interface ProjectConfig {
   projectTitle: string;
   projectCode: string;
@@ -45,6 +81,8 @@ export interface ProjectConfig {
   projectLead: string;
   projectLeadContact: string;
   sponsorName: string;
+  projectType?: string;
+  baselineLockedAt?: string;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   goLiveDate: string; // YYYY-MM-DD
@@ -72,8 +110,11 @@ export interface ActionTask {
   department: Department;
   phase: PmbokPhase;
   pic: string;
+  assignees?: string[];
   startDate: string; // YYYY-MM-DD
   deadline: string; // YYYY-MM-DD
+  baselineStartDate?: string; // YYYY-MM-DD
+  baselineDeadline?: string; // YYYY-MM-DD
   progress: number; // 0 - 100
   status: TaskStatus;
   priority: TaskPriority;
@@ -82,6 +123,7 @@ export interface ActionTask {
   lastUpdatedBy: string;
   lastUpdatedAt: string;
   logs: UpdateLog[];
+  comments?: TaskComment[];
 }
 
 export const DEFAULT_DEPARTMENTS: string[] = [
@@ -93,24 +135,35 @@ export const DEFAULT_DEPARTMENTS: string[] = [
   "Marketing",
 ];
 
-export const DEFAULT_PROJECT_CONFIG: ProjectConfig = {
-  projectTitle: "LaunchTrack PMBOK",
-  projectCode: "PRJ-2027-01",
-  programPeriodLabel: "Proyek Q1 2027",
-  projectDescription:
-    "Pemantauan kesiapan dan pelaksanaan proyek lintas departemen berbasis siklus PMBOK sederhana.",
-  projectLead: "Direktur Operasional & PMO",
-  projectLeadContact: "pmo@perusahaan.co.id",
-  sponsorName: "Komite Eksekutif",
-  startDate: "2027-01-01",
-  endDate: "2027-03-31",
-  goLiveDate: "2027-04-01",
-  workdays: "mon-fri",
-  dueSoonDays: 3,
-  behindTolerancePct: 15,
-  criticalWindowDays: 7,
-  defaultPriority: "Tinggi",
-};
+export function getTodayIsoDate(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
+export function createEmptyProjectConfig(): ProjectConfig {
+  const today = getTodayIsoDate();
+  return {
+    projectTitle: "LaunchTrack",
+    projectCode: "",
+    programPeriodLabel: "",
+    projectDescription: "",
+    projectLead: "",
+    projectLeadContact: "",
+    sponsorName: "",
+    startDate: today,
+    endDate: today,
+    goLiveDate: today,
+    workdays: "mon-fri",
+    dueSoonDays: 3,
+    behindTolerancePct: 15,
+    criticalWindowDays: 7,
+    defaultPriority: "Tinggi",
+  };
+}
+
+export const DEFAULT_PROJECT_CONFIG: ProjectConfig = createEmptyProjectConfig();
 
 export function getDepartmentShortLabel(dept: string): string {
   if (dept.length <= 14) return dept;
@@ -179,6 +232,22 @@ export const WORKDAYS_LABELS: Record<WorkdaysMode, string> = {
   "all-days": "Setiap Hari (7 hari kalender)",
 };
 
-export const DEFAULT_SIMULATED_DATE = "2027-02-15";
+export const DEFAULT_SIMULATED_DATE = getTodayIsoDate();
 
 export type AppView = "dashboard" | "tracker" | "ai" | "settings" | "guide";
+
+export interface ProjectWorkspace {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  config: ProjectConfig;
+  departments: string[];
+  tasks: ActionTask[];
+  simulatedDate: string;
+  teamMembers?: TeamMember[];
+  notifications?: TeamNotification[];
+}
+
+export interface ProjectTemplateId {
+  id: "blank" | "pmbok-basic" | "product-launch";
+}

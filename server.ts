@@ -1,24 +1,68 @@
-import "dotenv/config";
-import express from "express";
+import dotenv from "dotenv";
+dotenv.config({ path: ".env.local" });
+dotenv.config();
+import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
-import { GoogleGenAI } from "@google/genai";
+import { createNeonRouter } from "./server/neonRoutes";
+import {
+  clearAiVault,
+  fetchProviderModels,
+  generateAiCompletion,
+  getAiConfigStatus,
+  PROVIDER_PRESETS,
+  saveAiVaultConfig,
+  sendPushWebhook,
+  testProviderConnection,
+  VALID_PROVIDERS,
+  type AiProviderId,
+} from "./server/aiProvider";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
+const MAX_TASKS_IN_PROMPT = 200;
+const MAX_QUESTION_LENGTH = 2000;
+const MAX_HISTORY_TURNS = 6;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ALLOWED_MODES = new Set(["audit", "reminders", "next_actions"]);
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
-    throw new Error("MISSING_API_KEY");
+// Lightweight in-memory sliding-window rate limiter for AI endpoints
+const aiRateLimitStore = new Map<string, number[]>();
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+
+function aiRateLimiter(req: Request, res: Response, next: NextFunction): void {
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const recent = (aiRateLimitStore.get(ip) || []).filter((ts) => ts > windowStart);
+
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    res.status(429).json({
+      error: "Terlalu banyak permintaan ke layanan AI. Silakan tunggu sebentar lalu coba lagi.",
+    });
+    return;
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-  });
+
+  recent.push(now);
+  aiRateLimitStore.set(ip, recent);
+
+  // Periodically prune stale IP keys
+  if (aiRateLimitStore.size > 500) {
+    for (const [key, timestamps] of aiRateLimitStore.entries()) {
+      const alive = timestamps.filter((ts) => ts > windowStart);
+      if (alive.length === 0) {
+        aiRateLimitStore.delete(key);
+      } else {
+        aiRateLimitStore.set(key, alive);
+      }
+    }
+  }
+
+  next();
 }
 
 interface ActionTaskPayload {
@@ -37,10 +81,10 @@ interface ActionTaskPayload {
 }
 
 interface DiagnosticBucketsPayload {
-  missedStart: ActionTaskPayload[];
-  behindSchedule: ActionTaskPayload[];
-  dueSoonOrOverdue: ActionTaskPayload[];
-  shouldBeDone: ActionTaskPayload[];
+  missedStart?: ActionTaskPayload[];
+  behindSchedule?: ActionTaskPayload[];
+  dueSoonOrOverdue?: ActionTaskPayload[];
+  shouldBeDone?: ActionTaskPayload[];
 }
 
 interface ChatHistoryTurn {
@@ -59,164 +103,495 @@ interface ProjectConfigPayload {
   dueSoonDays?: number;
 }
 
+function sanitizeText(value: unknown, maxLen = 500): string {
+  return String(value ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, maxLen);
+}
+
+function sanitizeTaskList(raw: unknown): ActionTaskPayload[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_TASKS_IN_PROMPT).map((item) => {
+    const t = (item && typeof item === "object" ? item : {}) as Partial<ActionTaskPayload>;
+    return {
+      id: sanitizeText(t.id || "TSK", 40),
+      title: sanitizeText(t.title || "Rencana Kerja", 200),
+      department: sanitizeText(t.department || "Umum", 80),
+      phase: sanitizeText(t.phase || "Eksekusi", 60),
+      pic: sanitizeText(t.pic || "-", 100),
+      startDate: ISO_DATE_RE.test(String(t.startDate || "")) ? String(t.startDate) : "-",
+      deadline: ISO_DATE_RE.test(String(t.deadline || "")) ? String(t.deadline) : "-",
+      progress: Number.isFinite(Number(t.progress)) ? Math.min(100, Math.max(0, Number(t.progress))) : 0,
+      status: sanitizeText(t.status || "Not Started", 40),
+      priority: sanitizeText(t.priority || "Sedang", 30),
+      lastUpdateNote: sanitizeText(t.lastUpdateNote || "-", 400),
+      blockerNote: t.blockerNote ? sanitizeText(t.blockerNote, 400) : undefined,
+    };
+  });
+}
+
 function formatTasksForPrompt(tasks: ActionTaskPayload[]): string {
   return tasks
     .map(
       (t) =>
-        `- [${t.id}] "${t.title}" | Dept: ${t.department} | Fase PMBOK: ${t.phase || "Eksekusi"} | PIC: ${t.pic} | Jadwal: ${t.startDate} s.d. ${t.deadline} | Progress: ${t.progress}% | Status: ${t.status} | Prioritas: ${t.priority} | Catatan: ${t.lastUpdateNote || "-"}${t.blockerNote ? ` | Kendala/Blocker: ${t.blockerNote}` : ""}`
+        `- [${t.id}] "${t.title}" | Dept: ${t.department} | Fase: ${t.phase || "Eksekusi"} | PIC: ${t.pic} | Jadwal: ${t.startDate} s.d. ${t.deadline} | Progress: ${t.progress}% | Status: ${t.status} | Prioritas: ${t.priority} | Catatan: ${t.lastUpdateNote || "-"}${t.blockerNote ? ` | Kendala/Blocker: ${t.blockerNote}` : ""}`
     )
     .join("\n");
 }
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function formatAiError(err: unknown): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw === "MISSING_API_KEY" || raw.includes("API_KEY_INVALID") || raw.includes("PERMISSION_DENIED") || raw.includes("403")) {
+  if (
+    raw === "MISSING_API_KEY" ||
+    raw.includes("API_KEY_INVALID") ||
+    raw.includes("PERMISSION_DENIED") ||
+    raw.includes("401") ||
+    raw.includes("403")
+  ) {
     return {
       status: 400,
       message:
-        "Kunci API Gemini belum terkonfigurasi atau tidak valid. Silakan periksa GEMINI_API_KEY di panel Settings > Secrets.",
+        "Kredensial AI belum diatur atau tidak valid. Buka pengaturan Provider & API Key AI untuk mengonfigurasi.",
     };
   }
   if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429")) {
     return {
       status: 429,
       message:
-        "Kuota permintaan Gemini API sedang penuh (429). Silakan tunggu sejenak lalu coba lagi.",
+        "Kuota permintaan provider AI sedang penuh (429). Silakan tunggu sejenak lalu coba lagi.",
     };
   }
+  if (raw.includes("JSON")) {
+    return {
+      status: 502,
+      message:
+        "Format respons terstruktur dari layanan AI tidak valid. Silakan coba kembali.",
+    };
+  }
+  console.error("[AI Provider Error]", raw);
   return {
-    status: 500,
-    message: `Gagal berkomunikasi dengan layanan Gemini AI: ${raw}`,
+    status: 502,
+    message: `Gagal berkomunikasi dengan layanan AI: ${raw.slice(0, 180)}`,
+  };
+}
+
+function extractProjectContext(projectConfig?: ProjectConfigPayload) {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    projTitle: sanitizeText(projectConfig?.projectTitle || "LaunchTrack", 120),
+    projLead: sanitizeText(projectConfig?.projectLead || "-", 120),
+    projStart: ISO_DATE_RE.test(String(projectConfig?.startDate || ""))
+      ? String(projectConfig?.startDate)
+      : today,
+    projEnd: ISO_DATE_RE.test(String(projectConfig?.endDate || ""))
+      ? String(projectConfig?.endDate)
+      : today,
+    projGoLive: ISO_DATE_RE.test(String(projectConfig?.goLiveDate || ""))
+      ? String(projectConfig?.goLiveDate)
+      : today,
+    dueDays: Math.min(60, Math.max(1, Number(projectConfig?.dueSoonDays) || 3)),
   };
 }
 
 async function startServer() {
   const app = express();
+  app.disable("x-powered-by");
+
+  // Baseline security headers
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  });
+
   app.use(express.json({ limit: "2mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, service: "LaunchTrack PMBOK" });
+    const status = getAiConfigStatus();
+    res.json({
+      ok: true,
+      service: "LaunchTrack",
+      aiConfigured: status.configured,
+      provider: status.provider,
+      model: status.model,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Zero-exposure AI Provider Vault configuration routes
+  app.get("/api/ai-config/status", (_req, res) => {
+    res.json({
+      status: getAiConfigStatus(),
+      presets: Object.values(PROVIDER_PRESETS),
+    });
+  });
+
+  app.post("/api/ai-config/models", async (req, res) => {
+    const provider = String(req.body?.provider || "gemini") as AiProviderId;
+    if (!VALID_PROVIDERS.has(provider)) {
+      res.status(400).json({ error: "Provider AI tidak dikenali." });
+      return;
+    }
+    const result = await fetchProviderModels({
+      provider,
+      baseUrl: typeof req.body?.baseUrl === "string" ? req.body.baseUrl : undefined,
+      apiKey: typeof req.body?.apiKey === "string" ? req.body.apiKey : undefined,
+    });
+    res.json(result);
+  });
+
+  app.post("/api/ai-config/test", async (req, res) => {
+    const provider = String(req.body?.provider || "gemini") as AiProviderId;
+    if (!VALID_PROVIDERS.has(provider)) {
+      res.status(400).json({ error: "Provider AI tidak dikenali." });
+      return;
+    }
+    const model = sanitizeText(req.body?.model || PROVIDER_PRESETS[provider].defaultModel, 120);
+    const result = await testProviderConnection({
+      provider,
+      baseUrl: typeof req.body?.baseUrl === "string" ? req.body.baseUrl : undefined,
+      model,
+      apiKey: typeof req.body?.apiKey === "string" ? req.body.apiKey : undefined,
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  app.post("/api/ai-config/save", (req, res) => {
+    try {
+      const provider = String(req.body?.provider || "gemini") as AiProviderId;
+      if (!VALID_PROVIDERS.has(provider)) {
+        res.status(400).json({ error: "Provider AI tidak dikenali." });
+        return;
+      }
+      const model = sanitizeText(req.body?.model || PROVIDER_PRESETS[provider].defaultModel, 120);
+      const status = saveAiVaultConfig({
+        provider,
+        baseUrl: typeof req.body?.baseUrl === "string" ? req.body.baseUrl : undefined,
+        model,
+        apiKey: typeof req.body?.apiKey === "string" ? req.body.apiKey : undefined,
+        webhookUrl: typeof req.body?.webhookUrl === "string" ? req.body.webhookUrl : undefined,
+        keepExistingKey: Boolean(req.body?.keepExistingKey),
+        verified: Boolean(req.body?.verified),
+      });
+      res.json({ ok: true, status });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Gagal menyimpan konfigurasi AI.",
+      });
+    }
+  });
+
+  app.delete("/api/ai-config", (_req, res) => {
+    clearAiVault();
+    res.json({ ok: true, status: getAiConfigStatus() });
+  });
+
+  app.post("/api/ai/push-webhook", async (req, res) => {
+    const title = sanitizeText(req.body?.title || "Pengingat LaunchTrack", 180);
+    const message = sanitizeText(req.body?.message || "", 2000);
+    const recipientName = sanitizeText(req.body?.recipientName || "Tim", 100);
+    const department = sanitizeText(req.body?.department || "Semua", 80);
+    const rawSeverity = String(req.body?.severity || "warning");
+    const severity =
+      rawSeverity === "critical" || rawSeverity === "info" ? rawSeverity : "warning";
+    const taskIds = Array.isArray(req.body?.taskIds)
+      ? req.body.taskIds.map((id: unknown) => sanitizeText(id, 40)).slice(0, 20)
+      : [];
+    if (!message) {
+      res.status(400).json({ error: "Isi pesan webhook wajib diisi." });
+      return;
+    }
+    const result = await sendPushWebhook({
+      title,
+      message,
+      severity,
+      recipientName,
+      department,
+      taskIds,
+    });
+    res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  // Autonomous AI Project Manager Agent endpoint (AI-powered with rule-based fallback)
+  app.post("/api/ai/agent-manage", aiRateLimiter, async (req, res) => {
+    const {
+      simulatedDate,
+      activeDepartment,
+      tasks: rawTasks,
+      diagnostics,
+      projectConfig,
+    } = (req.body || {}) as {
+      simulatedDate?: string;
+      activeDepartment?: string;
+      tasks?: unknown;
+      diagnostics?: DiagnosticBucketsPayload;
+      projectConfig?: ProjectConfigPayload;
+    };
+
+    const safeSimDate = ISO_DATE_RE.test(String(simulatedDate || ""))
+      ? String(simulatedDate)
+      : new Date().toISOString().slice(0, 10);
+    const tasks = sanitizeTaskList(rawTasks);
+    const safeDiagnostics = {
+      missedStart: sanitizeTaskList(diagnostics?.missedStart),
+      behindSchedule: sanitizeTaskList(diagnostics?.behindSchedule),
+      dueSoonOrOverdue: sanitizeTaskList(diagnostics?.dueSoonOrOverdue),
+      shouldBeDone: sanitizeTaskList(diagnostics?.shouldBeDone),
+    };
+    const { projTitle, projLead, projStart, projEnd, projGoLive } =
+      extractProjectContext(projectConfig);
+
+    // Deterministic rule-based baseline so Agent warnings & push messages work even before AI key setup
+    const buildRuleBasedResponse = () => {
+      const warnings: Array<{
+        severity: "critical" | "warning" | "info";
+        title: string;
+        detail: string;
+        department: string;
+        pic: string;
+        taskIds: string[];
+      }> = [];
+      const byPic = new Map<string, ActionTaskPayload[]>();
+
+      for (const t of safeDiagnostics.dueSoonOrOverdue) {
+        warnings.push({
+          severity: "critical",
+          title: `Tenggat Kritis: ${t.title}`,
+          detail: `PIC ${t.pic} (${t.department}) — progres ${t.progress}%, tenggat ${t.deadline}.${t.blockerNote ? ` Kendala: ${t.blockerNote}` : ""}`,
+          department: t.department,
+          pic: t.pic,
+          taskIds: [t.id],
+        });
+        const key = `${t.pic}::${t.department}`;
+        byPic.set(key, [...(byPic.get(key) || []), t]);
+      }
+      for (const t of safeDiagnostics.missedStart) {
+        warnings.push({
+          severity: "warning",
+          title: `Belum Dimulai Lewat Jadwal: ${t.title}`,
+          detail: `Dijadwalkan mulai ${t.startDate} namun progres masih 0% (${t.pic} - ${t.department}).`,
+          department: t.department,
+          pic: t.pic,
+          taskIds: [t.id],
+        });
+        const key = `${t.pic}::${t.department}`;
+        const list = byPic.get(key) || [];
+        if (!list.some((x) => x.id === t.id)) byPic.set(key, [...list, t]);
+      }
+      for (const t of safeDiagnostics.behindSchedule) {
+        if (warnings.some((w) => w.taskIds.includes(t.id))) continue;
+        warnings.push({
+          severity: "warning",
+          title: `Progres Tertinggal: ${t.title}`,
+          detail: `Saat ini ${t.progress}% (PIC: ${t.pic}, tenggat ${t.deadline}). Perlu percepatan.`,
+          department: t.department,
+          pic: t.pic,
+          taskIds: [t.id],
+        });
+        const key = `${t.pic}::${t.department}`;
+        const list = byPic.get(key) || [];
+        if (!list.some((x) => x.id === t.id)) byPic.set(key, [...list, t]);
+      }
+
+      const pushMessages = Array.from(byPic.entries()).map(([key, items]) => {
+        const [recipientName, department] = key.split("::");
+        const hasCritical = items.some((it) =>
+          safeDiagnostics.dueSoonOrOverdue.some((d) => d.id === it.id)
+        );
+        return {
+          recipientName: recipientName || "Tim",
+          department: department || "Umum",
+          urgency: (hasCritical ? "Tinggi" : "Sedang") as "Tinggi" | "Sedang" | "Rendah",
+          taskIds: items.map((it) => it.id),
+          title: `Reminder ${projTitle}: ${items.length} aktivitas perlu pembaruan`,
+          message: `Halo ${recipientName}, mohon pembaruan status segera di ${projTitle} per ${safeSimDate} untuk tugas berikut:\n${items
+            .map((it) => `- [${it.id}] ${it.title} (${it.progress}%, tenggat ${it.deadline})`)
+            .join("\n")}\nMohon sampaikan kendala apabila memerlukan bantuan lintas divisi.`,
+        };
+      });
+
+      const criticalCount = warnings.filter((w) => w.severity === "critical").length;
+      const healthStatus: "Sehat" | "Perlu Perhatian" | "Kritis" =
+        criticalCount > 0 ? "Kritis" : warnings.length > 0 ? "Perlu Perhatian" : "Sehat";
+
+      return {
+        mode: "rule-based" as const,
+        healthStatus,
+        executiveSummary:
+          tasks.length === 0
+            ? `Proyek ${projTitle} belum memiliki rencana kerja. Tambahkan rencana kerja agar agen dapat memantau jadwal dan mengirim pengingat.`
+            : warnings.length === 0
+            ? `Seluruh ${tasks.length} aktivitas proyek ${projTitle} berada dalam pantauan normal per ${safeSimDate}.`
+            : `Ditemukan ${warnings.length} peringatan (${criticalCount} kritis) pada proyek ${projTitle} per ${safeSimDate} yang memerlukan tindak lanjut dari ${pushMessages.length} PIC.`,
+        warnings: warnings.slice(0, 12),
+        pushMessages,
+        recommendations:
+          warnings.length > 0
+            ? [
+                "Kirim push notifikasi & reminder WhatsApp kepada PIC yang memiliki tugas kritis/overdue hari ini.",
+                "Lakukan check-in 15 menit pada aktivitas yang belum dimulai melewati tanggal rencana mulai.",
+                "Evaluasi penyesuaian jadwal (dengan tetap menjaga baseline) jika ada kendala eksternal yang tak terhindarkan.",
+              ]
+            : [
+                "Pertahankan ritme pembaruan mingguan setiap PIC di sistem.",
+                "Kunci baseline jadwal bila semua rencana kerja sudah final.",
+              ],
+      };
+    };
+
+    const aiStatus = getAiConfigStatus();
+    if (!aiStatus.configured) {
+      res.json(buildRuleBasedResponse());
+      return;
+    }
+
+    try {
+      const taskSummary = formatTasksForPrompt(tasks) || "- Belum ada rencana kerja.";
+      const safeDept = sanitizeText(activeDepartment || "ALL", 80);
+      const systemInstruction = `Anda adalah Agen Manajer Proyek AI profesional untuk "${projTitle}" (PIC Utama: ${projLead}, periode ${projStart} s.d. ${projEnd}, Go-Live ${projGoLive}). Tugas Anda menganalisis detail proyek, mendeteksi risiko/warning, menyusun rekomendasi strategis, dan menyiapkan push message personal untuk setiap anggota tim/PIC. Gunakan Bahasa Indonesia korporat yang lugas tanpa emoji.`;
+      const prompt = `Tanggal Acuan: ${safeSimDate}
+Cakupan: ${safeDept === "ALL" ? "Semua Departemen" : safeDept}
+
+Data Tugas:
+${taskSummary}
+
+Diagnostik Sistem:
+- Belum mulai lewat jadwal: ${safeDiagnostics.missedStart.length}
+- Tertinggal progres: ${safeDiagnostics.behindSchedule.length}
+- Mendekati/lewat tenggat: ${safeDiagnostics.dueSoonOrOverdue.length}
+- Seharusnya selesai: ${safeDiagnostics.shouldBeDone.length}
+
+Kembalikan JSON valid persis dengan struktur:
+{
+  "healthStatus": "Sehat" | "Perlu Perhatian" | "Kritis",
+  "executiveSummary": "ringkasan 2-3 kalimat",
+  "warnings": [{ "severity": "critical" | "warning" | "info", "title": "...", "detail": "...", "department": "...", "pic": "...", "taskIds": ["..."] }],
+  "pushMessages": [{ "recipientName": "...", "department": "...", "urgency": "Tinggi" | "Sedang" | "Rendah", "taskIds": ["..."], "title": "...", "message": "pesan sopan & tegas siap kirim" }],
+  "recommendations": ["rekomendasi 1", "rekomendasi 2", "rekomendasi 3"]
+}`;
+
+      const raw = await generateAiCompletion({
+        systemInstruction,
+        prompt,
+        jsonMode: true,
+      });
+      const parsed = JSON.parse(raw || "{}");
+      res.json({
+        mode: "ai",
+        provider: aiStatus.providerLabel,
+        model: aiStatus.model,
+        healthStatus:
+          parsed.healthStatus === "Kritis" || parsed.healthStatus === "Perlu Perhatian"
+            ? parsed.healthStatus
+            : "Sehat",
+        executiveSummary:
+          typeof parsed.executiveSummary === "string"
+            ? parsed.executiveSummary
+            : buildRuleBasedResponse().executiveSummary,
+        warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+        pushMessages: Array.isArray(parsed.pushMessages) ? parsed.pushMessages : [],
+        recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+      });
+    } catch (err) {
+      console.error("[AI Agent Manage Error]", err);
+      const fallback = buildRuleBasedResponse();
+      res.json({
+        ...fallback,
+        warningNote: `AI gagal merespons (${err instanceof Error ? err.message.slice(0, 120) : "error"}), menampilkan hasil analisis otomatis berbasis aturan.`,
+      });
+    }
   });
 
   // Quick Action 1, 2, 3: Audit, Reminder Drafts (JSON structured), Next Actions
-  app.post("/api/ai/analyze", async (req, res) => {
+  app.post("/api/ai/analyze", aiRateLimiter, async (req, res) => {
     try {
       const {
         mode,
         simulatedDate,
         activeDepartment,
-        tasks,
+        tasks: rawTasks,
         diagnostics,
         projectConfig,
       }: {
-        mode: "audit" | "reminders" | "next_actions";
+        mode: string;
         simulatedDate: string;
-        activeDepartment: string;
-        tasks: ActionTaskPayload[];
-        diagnostics: DiagnosticBucketsPayload;
+        activeDepartment?: string;
+        tasks: unknown;
+        diagnostics?: DiagnosticBucketsPayload;
         projectConfig?: ProjectConfigPayload;
-      } = req.body;
+      } = req.body || {};
 
-      if (!Array.isArray(tasks) || !simulatedDate) {
-        res.status(400).json({ error: "Data action plan dan tanggal simulasi wajib dikirim." });
+      if (!ALLOWED_MODES.has(mode)) {
+        res.status(400).json({ error: "Mode analisis tidak valid." });
         return;
       }
 
-      const ai = getGeminiClient();
-      const taskSummary = formatTasksForPrompt(tasks);
+      if (!Array.isArray(rawTasks) || !simulatedDate || !ISO_DATE_RE.test(simulatedDate)) {
+        res.status(400).json({
+          error: "Data action plan dan tanggal acuan (YYYY-MM-DD) wajib dikirim.",
+        });
+        return;
+      }
+
+      const tasks = sanitizeTaskList(rawTasks);
+      const taskSummary = formatTasksForPrompt(tasks) || "- Belum ada rencana kerja.";
+      const safeDept = sanitizeText(activeDepartment || "ALL", 80);
       const scopeLabel =
-        activeDepartment === "ALL"
+        safeDept === "ALL"
           ? "Seluruh Departemen (Perspektif Management)"
-          : `Fokus Departemen: ${activeDepartment}`;
+          : `Fokus Departemen: ${safeDept}`;
 
-      const projTitle = projectConfig?.projectTitle || "LaunchTrack PMBOK";
-      const projLead = projectConfig?.projectLead || "Direktur Operasional & PMO";
-      const projStart = projectConfig?.startDate || "2027-01-01";
-      const projEnd = projectConfig?.endDate || "2027-03-31";
-      const projGoLive = projectConfig?.goLiveDate || "2027-04-01";
-      const dueDays = projectConfig?.dueSoonDays || 3;
+      const { projTitle, projLead, projStart, projEnd, projGoLive, dueDays } =
+        extractProjectContext(projectConfig);
 
-      const systemInstruction = `Anda adalah analis kesiapan program eksekutif berbasis siklus PMBOK (Inisiasi, Perencanaan, Eksekusi, Pemantauan & Pengendalian, Penutupan) untuk proyek "${projTitle}" (PIC Utama: ${projLead}, periode proyek ${projStart} s.d. ${projEnd}, target Go-Live ${projGoLive}).
+      const systemInstruction = `Anda adalah analis kesiapan program eksekutif berbasis siklus proyek terstruktur (Inisiasi, Perencanaan, Eksekusi, Pemantauan & Pengendalian, Penutupan) untuk proyek "${projTitle}" (PIC Utama: ${projLead}, periode proyek ${projStart} s.d. ${projEnd}, target Go-Live ${projGoLive}).
 Gunakan Bahasa Indonesia korporat yang formal, ringkas, objektif, dan berbasis data aktual yang diberikan. Hindari basa-basi, emoji, atau pernyataan di luar fakta data.`;
 
       if (mode === "reminders") {
+        const safeDiagnostics = {
+          missedStart: sanitizeTaskList(diagnostics?.missedStart),
+          behindSchedule: sanitizeTaskList(diagnostics?.behindSchedule),
+          dueSoonOrOverdue: sanitizeTaskList(diagnostics?.dueSoonOrOverdue),
+          shouldBeDone: sanitizeTaskList(diagnostics?.shouldBeDone),
+        };
+
         const prompt = `Tanggal Acuan: ${simulatedDate}
 Cakupan: ${scopeLabel}
 
 Hasil deteksi deviasi sistem per ${simulatedDate}:
 1. Belum dimulai melewati tanggal mulai (0%):
-${formatTasksForPrompt(diagnostics?.missedStart || []) || "- Tidak ada"}
+${formatTasksForPrompt(safeDiagnostics.missedStart) || "- Tidak ada"}
 
 2. Sedang berjalan namun realisasi tertinggal dari jadwal:
-${formatTasksForPrompt(diagnostics?.behindSchedule || []) || "- Tidak ada"}
+${formatTasksForPrompt(safeDiagnostics.behindSchedule) || "- Tidak ada"}
 
 3. Mendekati tenggat (H-${dueDays}) atau melewati tenggat (Overdue):
-${formatTasksForPrompt(diagnostics?.dueSoonOrOverdue || []) || "- Tidak ada"}
+${formatTasksForPrompt(safeDiagnostics.dueSoonOrOverdue) || "- Tidak ada"}
 
 4. Belum selesai 100% melewati tanggal rencana selesai:
-${formatTasksForPrompt(diagnostics?.shouldBeDone || []) || "- Tidak ada"}
+${formatTasksForPrompt(safeDiagnostics.shouldBeDone) || "- Tidak ada"}
 
 Daftar Rencana Kerja:
 ${taskSummary}
 
 Tugas:
 Susun draf pesan pengingat resmi yang sopan, tegas, dan siap dikirim via WhatsApp/Email untuk setiap departemen/PIC yang memiliki deviasi atau mendekati tenggat pada tanggal ${simulatedDate}.
-Jangan gunakan emoji. Sebutkan nama PIC, kode dan judul rencana kerja, fase PMBOK terkait, persentase realisasi saat ini, tenggat, serta permintaan pembaruan status pada sistem ${projTitle} hari ini.
-Apabila tidak terdapat deviasi, susun satu pesan ringkasan status terkendali untuk Manajemen.`;
+Jangan gunakan emoji. Sebutkan nama PIC, kode dan judul rencana kerja, fase terkait, persentase realisasi saat ini, tenggat, serta permintaan pembaruan status pada sistem ${projTitle} hari ini.
+Apabila tidak terdapat deviasi, susun satu pesan ringkasan status terkendali untuk Manajemen.
+Balas dalam JSON: { "summary": "...", "reminders": [{ "department": "...", "pic": "...", "urgency": "Kritis|Tinggi|Sedang", "taskTitles": ["..."], "whatsappMessage": "..." }] }`;
 
-        const interaction = await ai.interactions.create({
-          model: "gemini-helium",
-          input: prompt,
-          system_instruction: systemInstruction,
-          store: false,
-          response_format: {
-            type: "text",
-            mime_type: "application/json",
-            schema: {
-              type: "object",
-              properties: {
-                summary: {
-                  type: "string",
-                  description: "Ringkasan situasi reminder hari ini dalam 1-2 kalimat.",
-                },
-                reminders: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      department: { type: "string" },
-                      pic: { type: "string" },
-                      urgency: {
-                        type: "string",
-                        description: "Kritis | Tinggi | Sedang",
-                      },
-                      taskTitles: {
-                        type: "array",
-                        items: { type: "string" },
-                      },
-                      whatsappMessage: {
-                        type: "string",
-                        description:
-                          "Pesan pengingat siap salin untuk WhatsApp dengan salam, poin tugas spesifik, dan penutup sopan & tegas.",
-                      },
-                    },
-                    required: [
-                      "department",
-                      "pic",
-                      "urgency",
-                      "taskTitles",
-                      "whatsappMessage",
-                    ],
-                  },
-                },
-              },
-              required: ["summary", "reminders"],
-            },
-          },
+        const rawOutput = await generateAiCompletion({
+          systemInstruction,
+          prompt,
+          jsonMode: true,
         });
 
-        const parsed = JSON.parse(interaction.output_text?.trim() || "{}");
-        res.json({ mode, data: parsed });
+        const parsed = JSON.parse(rawOutput || "{}");
+        const normalizedData = {
+          summary: typeof parsed.summary === "string" ? parsed.summary : "",
+          reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
+        };
+        res.json({ mode, data: normalizedData });
         return;
       }
 
@@ -229,18 +604,16 @@ ${taskSummary}
 
 Susun "Audit Progres & Risiko" secara terstruktur dalam format Markdown:
 1. **Status Kesiapan Menuju ${projGoLive}**: Evaluasi kesiapan keseluruhan saat ini dan nyatakan status proyek (**AMAN**, **PERLU PERHATIAN**, atau **BERISIKO TINGGI**).
-2. **Evaluasi per Fase PMBOK & Departemen Tertinggal**: Sebutkan fase PMBOK dan departemen yang tertinggal beserta persentase progres dan penyebab utamanya.
+2. **Evaluasi per Fase & Departemen Tertinggal**: Sebutkan fase dan departemen yang tertinggal beserta persentase progres dan penyebab utamanya.
 3. **Analisis Bottleneck & Kendala**: Identifikasi ketergantungan lintas departemen dan kendala aktif.
 4. **Proyeksi 14 Hari Ke Depan**: Konsekuensi realistis apabila tren saat ini berlanjut.`;
 
-        const interaction = await ai.interactions.create({
-          model: "gemini-helium",
-          input: prompt,
-          system_instruction: systemInstruction,
-          store: false,
+        const text = await generateAiCompletion({
+          systemInstruction,
+          prompt,
         });
 
-        res.json({ mode, text: interaction.output_text || "" });
+        res.json({ mode, text });
         return;
       }
 
@@ -259,84 +632,91 @@ Sertakan untuk setiap poin:
 - **Tenggat Eksekusi**
 - **Dampak terhadap Kesiapan**`;
 
-      const interaction = await ai.interactions.create({
-        model: "gemini-helium",
-        input: prompt,
-        system_instruction: systemInstruction,
-        store: false,
+      const text = await generateAiCompletion({
+        systemInstruction,
+        prompt,
       });
 
-      res.json({ mode, text: interaction.output_text || "" });
+      res.json({ mode, text });
     } catch (err) {
-      const { status, message } = formatGeminiError(err);
+      const { status, message } = formatAiError(err);
       res.status(status).json({ error: message });
     }
   });
 
   // Quick Action 4: Free-form Chat grounded in real-time tasks & simulatedDate
-  app.post("/api/ai/chat", async (req, res) => {
+  app.post("/api/ai/chat", aiRateLimiter, async (req, res) => {
     try {
       const {
-        question,
+        question: rawQuestion,
         simulatedDate,
         activeDepartment,
-        tasks,
+        tasks: rawTasks,
         projectConfig,
         history,
       }: {
         question: string;
         simulatedDate: string;
-        activeDepartment: string;
-        tasks: ActionTaskPayload[];
+        activeDepartment?: string;
+        tasks: unknown;
         projectConfig?: ProjectConfigPayload;
         history?: ChatHistoryTurn[];
-      } = req.body;
+      } = req.body || {};
 
-      if (!question || !Array.isArray(tasks)) {
+      const question = sanitizeText(rawQuestion, MAX_QUESTION_LENGTH);
+      if (!question || !Array.isArray(rawTasks)) {
         res.status(400).json({ error: "Pertanyaan dan data tugas wajib tersedia." });
         return;
       }
 
-      const ai = getGeminiClient();
-      const taskSummary = formatTasksForPrompt(tasks);
-      const historyText =
-        Array.isArray(history) && history.length > 0
-          ? history
-              .slice(-6)
-              .map((h) => `${h.role === "user" ? "Pengguna" : "Sistem"}: ${h.content}`)
-              .join("\n\n")
-          : "";
+      const safeSimDate = ISO_DATE_RE.test(String(simulatedDate || ""))
+        ? simulatedDate
+        : new Date().toISOString().slice(0, 10);
 
-      const projTitle = projectConfig?.projectTitle || "LaunchTrack PMBOK";
-      const projLead = projectConfig?.projectLead || "Direktur Operasional & PMO";
-      const projStart = projectConfig?.startDate || "2027-01-01";
-      const projEnd = projectConfig?.endDate || "2027-03-31";
-      const projGoLive = projectConfig?.goLiveDate || "2027-04-01";
+      const tasks = sanitizeTaskList(rawTasks);
+      const taskSummary = formatTasksForPrompt(tasks) || "- Belum ada rencana kerja.";
+      const cleanHistory = Array.isArray(history)
+        ? history.slice(-MAX_HISTORY_TURNS).map((h) => ({
+            role: h.role === "assistant" ? ("assistant" as const) : ("user" as const),
+            content: sanitizeText(h.content, 1200),
+          }))
+        : [];
 
-      const systemInstruction = `Anda adalah analis kesiapan program eksekutif berbasis siklus PMBOK untuk proyek "${projTitle}" (PIC Utama: ${projLead}, periode proyek ${projStart} s.d. ${projEnd}, target Go-Live ${projGoLive}).
-Tanggal Acuan: ${simulatedDate}.
-Cakupan tampilan: ${activeDepartment === "ALL" ? "Semua Departemen" : activeDepartment}.
+      const safeDept = sanitizeText(activeDepartment || "ALL", 80);
+      const { projTitle, projLead, projStart, projEnd, projGoLive } =
+        extractProjectContext(projectConfig);
+
+      const systemInstruction = `Anda adalah analis kesiapan program eksekutif untuk proyek "${projTitle}" (PIC Utama: ${projLead}, periode proyek ${projStart} s.d. ${projEnd}, target Go-Live ${projGoLive}).
+Tanggal Acuan: ${safeSimDate}.
+Cakupan tampilan: ${safeDept === "ALL" ? "Semua Departemen" : safeDept}.
 Jawab pertanyaan berdasarkan data rencana kerja di bawah ini dalam Bahasa Indonesia korporat yang formal, ringkas, dan objektif tanpa emoji.
 
 DATA RENCANA KERJA:
 ${taskSummary}`;
 
-      const inputPrompt = historyText
-        ? `Riwayat percakapan sebelumnya:\n${historyText}\n\nPertanyaan terbaru pengguna:\n${question}`
-        : question;
-
-      const interaction = await ai.interactions.create({
-        model: "gemini-helium",
-        input: inputPrompt,
-        system_instruction: systemInstruction,
-        store: false,
+      const reply = await generateAiCompletion({
+        systemInstruction,
+        prompt: question,
+        history: cleanHistory,
       });
 
-      res.json({ reply: interaction.output_text || "" });
+      res.json({ reply });
     } catch (err) {
-      const { status, message } = formatGeminiError(err);
+      const { status, message } = formatAiError(err);
       res.status(status).json({ error: message });
     }
+  });
+
+  // Neon Postgres, Auth & Realtime API routes
+  app.use("/api/neon", createNeonRouter());
+
+  // Handle malformed JSON bodies cleanly
+  app.use((err: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof SyntaxError && err.status === 400) {
+      res.status(400).json({ error: "Format JSON permintaan tidak valid." });
+      return;
+    }
+    next(err);
   });
 
   if (!isProduction) {
@@ -354,9 +734,24 @@ ${taskSummary}`;
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`LaunchTrack PMBOK server running on http://0.0.0.0:${PORT}`);
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    const ai = getAiConfigStatus();
+    console.log(
+      `LaunchTrack server running on http://localhost:${PORT} (AI: ${ai.configured ? `${ai.providerLabel} / ${ai.model}` : "belum dikonfigurasi"})`
+    );
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`\nReceived ${signal}, shutting down gracefully...`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

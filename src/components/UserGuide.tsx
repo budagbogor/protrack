@@ -5,49 +5,62 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FolderPlus,
   Plus,
-  RotateCcw,
   UserCheck,
 } from "lucide-react";
 import {
   PMBOK_PHASES,
-  PMBOK_PHASE_DESCRIPTIONS,
   STATUS_COLORS,
   STATUS_LABELS,
   TaskStatus,
 } from "../types/actionPlan";
 
 interface UserGuideProps {
+  onOpenNewProject: () => void;
   onOpenAddTask: () => void;
   onOpenDeptManager: () => void;
   onOpenResetModal: () => void;
   onGoToView: (view: "dashboard" | "tracker" | "ai") => void;
 }
 
+const SIMPLE_PHASE_INFO: Record<(typeof PMBOK_PHASES)[number], string> = {
+  Inisiasi: "Mulai proyek: tentukan tujuan, tim, dan target utama.",
+  Perencanaan: "Buat rencana: susun jadwal, biaya, dan daftar pekerjaan.",
+  Eksekusi: "Kerjakan: jalankan semua tugas sesuai rencana.",
+  "Pemantauan & Pengendalian": "Cek & kawal: uji hasil, pantau progres, dan tangani kendala.",
+  Penutupan: "Selesaikan: serah terima hasil dan siap dipakai (Go-Live).",
+};
+
 const FAQS = [
   {
-    q: "Penyimpanan dan Persistensi Data",
-    a: "Seluruh data rencana kerja, daftar departemen, log pembaruan, dan tanggal acuan tersimpan otomatis pada penyimpanan lokal browser (localStorage). Gunakan menu Cadangan & Reset Data untuk ekspor JSON atau CSV.",
+    q: "Bagaimana cara membuat proyek baru?",
+    a: "Klik tombol biru \"Mulai Project Baru\" di menu kiri atas. Ikuti 3 langkah singkat: isi data proyek, masukkan daftar kegiatan & target, lalu klik \"Mulai Project & Pantau\". Anda juga bisa memakai template siap pakai atau mulai dari kosong.",
   },
   {
-    q: "Penghapusan Data Simulasi Awal",
-    a: "Buka menu Cadangan & Reset Data pada panel navigasi kiri, lalu pilih Hapus Semua Data Sekarang untuk mengosongkan daftar rencana kerja sebelum pengisian data aktual.",
+    q: "Bagaimana cara pindah atau menghapus proyek?",
+    a: "Gunakan dropdown \"Project Aktif\" di menu kiri atas untuk berpindah antar proyek. Semua proyek punya data dan jadwal masing-masing. Untuk menghapus proyek, klik tombol \"Hapus\" kecil di sebelah kanan dropdown (minimal tersisa 1 proyek).",
   },
   {
-    q: "Ekspor Laporan dan Pertukaran Data",
-    a: "Pilih Unduh Excel (CSV) untuk pelaporan rapat manajemen, atau gunakan Ekspor/Impor JSON untuk mencadangkan dan memindahkan seluruh basis data antar perangkat.",
+    q: "Di mana data saya disimpan? Apakah aman kalau halaman ditutup?",
+    a: "Seluruh data proyek, rencana kerja, komentar tim, baseline, PIC, dan notifikasi tersimpan otomatis di database cloud Neon Postgres (neondb). Anda juga dapat login lewat menu \"Akun / Neon DB\" untuk memisahkan workspace pribadi serta mengaktifkan sinkronisasi Realtime. Untuk cadangan offline, gunakan \"Ekspor Excel (.xlsx)\" dan \"Laporan PDF\".",
   },
   {
-    q: "Fungsi Tanggal Acuan Simulasi",
-    a: "Pengaturan tanggal di bilah atas menentukan titik acuan perhitungan deviasi jadwal (belum dimulai, tertinggal, H-3 tenggat, dan overdue) pada seluruh grafik serta modul analisis.",
+    q: "Bagaimana kalau saya salah hapus tugas?",
+    a: "Jangan panik! Setelah menghapus tugas, akan muncul notifikasi di pojok kanan bawah selama beberapa detik. Klik tombol \"Urungkan\" untuk mengembalikannya seperti semula.",
   },
   {
-    q: "Konfigurasi Modul Analisis & Pengingat",
-    a: "Modul Analisis & Pengingat memproses data melalui server menggunakan GEMINI_API_KEY yang dikonfigurasi pada pengaturan lingkungan server.",
+    q: "Bagaimana cara kerja Baseline dan diskusi tim?",
+    a: "Saat rencana kerja dibuat (atau saat menekan \"Kunci Baseline\"), jadwal awal tersimpan sebagai acuan. Anda bebas menyesuaikan tanggal mulai, durasi hari kerja (libur nasional otomatis dilewati), dan tenggat tanpa menghapus baseline. Setiap anggota tim dapat memberi tanggapan, saran, atau eskalasi di tab \"Diskusi & Saran\" pada detail tugas.",
+  },
+  {
+    q: "Bagaimana cara mengaktifkan fitur Agen AI (Multi-Provider)?",
+    a: "Klik tombol \"AI Key\" di bagian kanan atas untuk memilih salah satu dari 7 provider (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama), mengatur Base URL, menempel API Key (dienkripsi AES-256-GCM write-only), memilih model via Fetch Model, dan menguji koneksi sebelum menyimpan. Tanpa API key pun, mode peringatan berbasis aturan tetap berjalan.",
   },
 ];
 
 export function UserGuide({
+  onOpenNewProject,
   onOpenAddTask,
   onOpenDeptManager,
   onOpenResetModal,
@@ -58,32 +71,32 @@ export function UserGuide({
   const steps = [
     {
       num: "01",
-      title: "Piagam Proyek & Rentang Kalender",
-      desc: "Atur identitas proyek, PIC utama, durasi proyek (3 bulan, 6 bulan, 1 tahun, 2–3 tahun, atau tanggal kustom), serta target Go-Live pada menu Konfigurasi Proyek.",
-      icon: RotateCcw,
-      actionLabel: "Kelola & Reset Data",
-      onAction: onOpenResetModal,
+      title: "Buat Project Baru",
+      desc: "Klik tombol Mulai Project Baru di menu kiri. Isi nama proyek, penanggung jawab, tanggal mulai–selesai, dan pilih template kegiatan (atau mulai dari kosong).",
+      icon: FolderPlus,
+      actionLabel: "Mulai Project Baru",
+      onAction: onOpenNewProject,
     },
     {
       num: "02",
-      title: "Pengaturan Divisi & Rencana Kerja",
-      desc: "Tambahkan divisi baru bila diperlukan, lalu catat rencana kerja beserta fase PMBOK, PIC, tanggal mulai, rencana selesai, dan prioritas.",
+      title: "Isi Daftar Kegiatan & Target",
+      desc: "Tambahkan divisi jika perlu, lalu catat setiap pekerjaan lengkap dengan penanggung jawab (PIC), jadwal mulai–selesai, tahap proyek, dan tingkat prioritas.",
       icon: Plus,
-      actionLabel: "Tambah Rencana Kerja",
+      actionLabel: "Tambah Kegiatan",
       onAction: onOpenAddTask,
     },
     {
       num: "03",
-      title: "Pembaruan Progres Departemen",
-      desc: "Pilih departemen pada pemilih peran di bilah atas, lalu perbarui persentase realisasi, status, dan catatan kendala.",
+      title: "Update Progres Secara Rutin",
+      desc: "Pilih divisi Anda di menu atas, lalu geser angka progres (%) di tabel Rencana Kerja atau klik batang jadwal di Timeline Gantt untuk mencatat hasil dan kendala.",
       icon: UserCheck,
       actionLabel: "Buka Rencana Kerja",
       onAction: () => onGoToView("tracker"),
     },
     {
       num: "04",
-      title: "Audit Risiko & Pengingat PIC",
-      desc: "Tinjau deviasi jadwal pada menu Analisis & Pengingat untuk menyusun laporan audit risiko dan draf pesan pengingat PIC.",
+      title: "Cek Risiko & Kirim Pengingat",
+      desc: "Buka menu Analisis & Pengingat untuk melihat pekerjaan yang telat atau hampir jatuh tempo. Anda bisa langsung menyalin draf pesan pengingat WhatsApp/Email untuk PIC.",
       icon: BellRing,
       actionLabel: "Buka Analisis & Pengingat",
       onAction: () => onGoToView("ai"),
@@ -93,23 +106,23 @@ export function UserGuide({
   const statusList: Array<{ status: TaskStatus; meaning: string }> = [
     {
       status: "Completed",
-      meaning: "Realisasi 100%, seluruh keluaran telah diselesaikan.",
+      meaning: "Pekerjaan sudah beres 100%.",
     },
     {
       status: "In Progress",
-      meaning: "Pelaksanaan berlangsung sesuai lini masa yang ditetapkan.",
+      meaning: "Sedang dikerjakan dan masih sesuai jadwal.",
     },
     {
       status: "At Risk",
-      meaning: "Realisasi tertinggal >= 15% dari target jadwal atau mendekati tenggat (H-3).",
+      meaning: "Progres mulai tertinggal atau sudah dekat batas waktu.",
     },
     {
       status: "Overdue",
-      meaning: "Melewati batas waktu rencana selesai atau terdapat kendala penghambat.",
+      meaning: "Sudah melewati batas waktu atau ada kendala yang menghambat.",
     },
     {
       status: "Not Started",
-      meaning: "Realisasi 0% dan belum memasuki tahap pelaksanaan.",
+      meaning: "Belum mulai dikerjakan (progres 0%).",
     },
   ];
 
@@ -119,8 +132,11 @@ export function UserGuide({
       <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-            Panduan Operasional Sistem (PMBOK Sederhana)
+            Panduan Singkat Cara Pakai
           </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Ikuti 4 langkah mudah ini untuk mulai mengatur dan memantau setiap proyek baru Anda.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -137,12 +153,12 @@ export function UserGuide({
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
           >
             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Ringkasan Eksekutif</span>
+            <span>Lihat Ringkasan</span>
           </button>
         </div>
       </section>
 
-      {/* Prosedur Operasional */}
+      {/* 4 Langkah Mudah */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {steps.map((step) => {
           const Icon = step.icon;
@@ -154,7 +170,7 @@ export function UserGuide({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-bold text-blue-700">
-                    TAHAP {step.num}
+                    LANGKAH {step.num}
                   </span>
                   <Icon className="w-4 h-4 text-slate-400" aria-hidden="true" />
                 </div>
@@ -179,11 +195,16 @@ export function UserGuide({
         })}
       </section>
 
-      {/* Siklus Proyek 5 Fase (PMBOK Sederhana) */}
+      {/* 5 Tahap Proyek (PMBOK Sederhana) */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-          Siklus Manajemen Proyek (5 Fase PMBOK Sederhana)
-        </h3>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            5 Tahap Proyek (Versi Sederhana)
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Setiap kegiatan dikelompokkan ke salah satu tahap ini agar progres proyek mudah dibaca.
+          </p>
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {PMBOK_PHASES.map((phase, idx) => (
             <div
@@ -191,24 +212,33 @@ export function UserGuide({
               className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/50 space-y-1.5"
             >
               <div className="text-[11px] font-mono font-semibold text-blue-700">
-                FASE 0{idx + 1}
+                TAHAP 0{idx + 1}
               </div>
               <div className="text-xs font-semibold text-slate-900">
                 {phase}
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                {PMBOK_PHASE_DESCRIPTIONS[phase]}
+                {SIMPLE_PHASE_INFO[phase]}
               </p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Klasifikasi Status */}
+      {/* Arti Warna Status */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-          Klasifikasi Status Pelaksanaan
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+            Arti Warna & Status Pekerjaan
+          </h3>
+          <button
+            type="button"
+            onClick={onOpenResetModal}
+            className="text-xs font-medium text-blue-600 hover:underline"
+          >
+            Cadangan & Reset Data
+          </button>
+        </div>
         <div className="divide-y divide-slate-100">
           {statusList.map((item) => {
             const cfg = STATUS_COLORS[item.status];
@@ -231,10 +261,10 @@ export function UserGuide({
         </div>
       </section>
 
-      {/* Referensi Teknis */}
+      {/* Tanya Jawab Umum */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
         <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-          Referensi Teknis & Pengelolaan Data
+          Pertanyaan yang Sering Ditanyakan
         </h3>
         <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
           {FAQS.map((faq, idx) => {

@@ -1,19 +1,62 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  BellRing,
   Check,
   Clock,
   Copy,
+  KeyRound,
   ListChecks,
   Loader2,
+  Mail,
+  MessageCircle,
   MessageSquare,
   Send,
   ShieldAlert,
+  Sparkles,
+  Webhook,
 } from "lucide-react";
-import { ActionTask, ProjectConfig, RoleScope } from "../types/actionPlan";
+import {
+  ActionTask,
+  ProjectConfig,
+  RoleScope,
+  TeamMember,
+  TeamNotification,
+} from "../types/actionPlan";
+import type { PublicAiConfigStatus } from "./AiProviderModal";
 import { computeDiagnostics, formatDateIndo } from "../utils/trackerAnalytics";
+
+interface AgentWarning {
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+  department: string;
+  pic: string;
+  taskIds: string[];
+}
+
+interface AgentPushMessage {
+  recipientName: string;
+  department: string;
+  urgency: "Tinggi" | "Sedang" | "Rendah";
+  taskIds: string[];
+  title: string;
+  message: string;
+}
+
+interface AgentManageResult {
+  mode: "ai" | "rule-based";
+  provider?: string;
+  model?: string;
+  healthStatus: "Sehat" | "Perlu Perhatian" | "Kritis";
+  executiveSummary: string;
+  warnings: AgentWarning[];
+  pushMessages: AgentPushMessage[];
+  recommendations: string[];
+  warningNote?: string;
+}
 
 interface ReminderDraft {
   department: string;
@@ -39,6 +82,10 @@ interface AiMonitoringPanelProps {
   activeScope: RoleScope;
   simulatedDate: string;
   projectConfig: ProjectConfig;
+  teamMembers?: TeamMember[];
+  aiConfigStatus?: PublicAiConfigStatus | null;
+  onOpenAiProviderModal?: () => void;
+  onPushNotification?: (notif: Omit<TeamNotification, "id" | "createdAt" | "read">) => void;
   onOpenUpdateModal: (task: ActionTask) => void;
 }
 
@@ -113,7 +160,7 @@ function FormattedMarkdown({ content }: { content: string }) {
 const SUGGESTED_QUESTIONS = [
   "Departemen dengan risiko keterlambatan tertinggi minggu ini",
   "Susun agenda rapat koordinasi berdasarkan kendala aktif",
-  "Dampak keterlambatan Supply Chain & Engineering terhadap Go-Live",
+  "Dampak keterlambatan divisi tertinggal terhadap target Go-Live",
   "Ringkasan eksekutif kesiapan proyek untuk Direksi",
 ];
 
@@ -122,6 +169,10 @@ export function AiMonitoringPanel({
   activeScope,
   simulatedDate,
   projectConfig,
+  teamMembers = [],
+  aiConfigStatus,
+  onOpenAiProviderModal,
+  onPushNotification,
   onOpenUpdateModal,
 }: AiMonitoringPanelProps) {
   const scopedTasks = useMemo(
@@ -142,11 +193,14 @@ export function AiMonitoringPanel({
   >(null);
 
   const [activeMode, setActiveMode] = useState<
-    "audit" | "reminders" | "next_actions" | "chat"
-  >("audit");
+    "agent" | "audit" | "reminders" | "next_actions" | "chat"
+  >("agent");
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [agentData, setAgentData] = useState<AgentManageResult | null>(null);
+  const [webhookSendingIdx, setWebhookSendingIdx] = useState<number | null>(null);
+  const [pushedMsgNote, setPushedMsgNote] = useState<string | null>(null);
   const [auditText, setAuditText] = useState<string>("");
   const [nextActionsText, setNextActionsText] = useState<string>("");
   const [remindersData, setRemindersData] =
@@ -156,6 +210,105 @@ export function AiMonitoringPanel({
   const [chatInput, setChatInput] = useState("");
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [isChatLoading, setIsChatLoading] = useState(false);
+  const [aiStatus, setAiStatus] = useState<"checking" | "ready" | "unconfigured" | "offline">("checking");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("offline"))))
+      .then((data) => {
+        if (!active) return;
+        setAiStatus(data?.aiConfigured ? "ready" : "unconfigured");
+      })
+      .catch(() => {
+        if (!active) return;
+        setAiStatus("offline");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const runAgentManage = async () => {
+    setActiveMode("agent");
+    setErrorMsg(null);
+    setPushedMsgNote(null);
+    setIsLoading(true);
+    try {
+      const response = await fetch("/api/ai/agent-manage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          simulatedDate,
+          activeDepartment: activeScope,
+          tasks: scopedTasks,
+          diagnostics,
+          projectConfig,
+          teamMembers,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Gagal menjalankan Agen AI.");
+      setAgentData(data as AgentManageResult);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal menjalankan Agen AI.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const findMemberContact = (name: string) => {
+    const q = name.trim().toLowerCase();
+    return teamMembers.find(
+      (m) => m.name.toLowerCase() === q || m.name.toLowerCase().includes(q)
+    );
+  };
+
+  const dispatchSinglePush = (msg: AgentPushMessage, channels: TeamNotification["channels"]) => {
+    if (!onPushNotification) return;
+    const member = findMemberContact(msg.recipientName);
+    const severity: TeamNotification["severity"] =
+      msg.urgency === "Tinggi" ? "critical" : msg.urgency === "Sedang" ? "warning" : "info";
+    onPushNotification({
+      severity,
+      recipientName: msg.recipientName,
+      recipientEmail: member?.email,
+      recipientPhone: member?.phone,
+      department: msg.department,
+      taskIds: msg.taskIds,
+      title: msg.title,
+      message: msg.message,
+      channels,
+    });
+    setPushedMsgNote(`Push notifikasi dikirim ke ${msg.recipientName}.`);
+    setTimeout(() => setPushedMsgNote(null), 2600);
+  };
+
+  const sendToWebhook = async (msg: AgentPushMessage, idx: number) => {
+    setWebhookSendingIdx(idx);
+    try {
+      const res = await fetch("/api/ai/push-webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: msg.title,
+          message: msg.message,
+          severity: msg.urgency === "Tinggi" ? "critical" : "warning",
+          recipientName: msg.recipientName,
+          department: msg.department,
+          taskIds: msg.taskIds,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Webhook gagal.");
+      dispatchSinglePush(msg, ["in-app", "webhook"]);
+      setPushedMsgNote(`Pesan berhasil diteruskan ke Webhook untuk ${msg.recipientName}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim webhook.");
+    } finally {
+      setWebhookSendingIdx(null);
+    }
+  };
 
   const runQuickAction = async (
     mode: "audit" | "reminders" | "next_actions"
@@ -437,14 +590,66 @@ export function AiMonitoringPanel({
       {/* AI Analysis & Reminder Controls */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Activity className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
               Analisis & Pengingat Program
             </h2>
+            {aiStatus !== "checking" && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium rounded-full border ${
+                  aiStatus === "ready"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : aiStatus === "unconfigured"
+                    ? "bg-amber-50 text-amber-700 border-amber-200"
+                    : "bg-slate-100 text-slate-600 border-slate-200"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    aiStatus === "ready"
+                      ? "bg-emerald-500"
+                      : aiStatus === "unconfigured"
+                      ? "bg-amber-500"
+                      : "bg-slate-400"
+                  }`}
+                />
+                {aiConfigStatus?.configured
+                  ? `${aiConfigStatus.providerLabel} · ${aiConfigStatus.model}`
+                  : aiStatus === "ready"
+                  ? "AI Siap"
+                  : aiStatus === "unconfigured"
+                  ? "Mode Aturan (Atur AI Key)"
+                  : "Server Offline"}
+              </span>
+            )}
+            {onOpenAiProviderModal && (
+              <button
+                type="button"
+                onClick={onOpenAiProviderModal}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-blue-700 bg-white border border-blue-200 rounded-md hover:bg-blue-50 cursor-pointer"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>Provider &amp; Key</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => void runAgentManage()}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeMode === "agent"
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Agen AI Manajer</span>
+            </button>
+
             <button
               type="button"
               disabled={isLoading}
@@ -513,6 +718,13 @@ export function AiMonitoringPanel({
             </div>
           )}
 
+          {pushedMsgNote && (
+            <div className="mb-4 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium flex items-center gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{pushedMsgNote}</span>
+            </div>
+          )}
+
           {isLoading ? (
             <div className="py-14 flex flex-col items-center justify-center text-center">
               <Loader2 className="w-6 h-6 text-blue-600 animate-spin mb-2.5" />
@@ -520,6 +732,252 @@ export function AiMonitoringPanel({
                 Memproses analisis data per {formatDateIndo(simulatedDate, true)}...
               </p>
             </div>
+          ) : activeMode === "agent" ? (
+            agentData ? (
+              <div className="space-y-5">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          agentData.healthStatus === "Kritis"
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : agentData.healthStatus === "Perlu Perhatian"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                      >
+                        {agentData.healthStatus}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        {agentData.mode === "ai"
+                          ? `Ditenagai ${agentData.provider || "AI"} (${agentData.model || ""})`
+                          : "Mode Analisis Otomatis Berbasis Aturan"}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-800 font-medium leading-relaxed">
+                      {agentData.executiveSummary}
+                    </p>
+                    {agentData.warningNote && (
+                      <p className="text-[11px] text-amber-700">{agentData.warningNote}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void runAgentManage()}
+                    className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 shrink-0 cursor-pointer"
+                  >
+                    Pindai Ulang
+                  </button>
+                </div>
+
+                {/* Warnings */}
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Peringatan &amp; Deteksi Risiko ({agentData.warnings.length})
+                  </h3>
+                  {agentData.warnings.length === 0 ? (
+                    <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                      Tidak ada peringatan kritis terdeteksi.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {agentData.warnings.map((w, i) => (
+                        <div
+                          key={i}
+                          className={`p-3 rounded-lg border text-xs space-y-1 ${
+                            w.severity === "critical"
+                              ? "bg-red-50/60 border-red-200"
+                              : w.severity === "warning"
+                              ? "bg-amber-50/60 border-amber-200"
+                              : "bg-blue-50/50 border-blue-200"
+                          }`}
+                        >
+                          <div className="font-bold text-slate-900">{w.title}</div>
+                          <p className="text-slate-700 leading-relaxed">{w.detail}</p>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {w.department} · PIC: {w.pic}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Push Messages */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                      Push Message &amp; Reminder Anggota Tim ({agentData.pushMessages.length})
+                    </h3>
+                    {agentData.pushMessages.length > 0 && onPushNotification && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          agentData.pushMessages.forEach((m) =>
+                            dispatchSinglePush(m, ["in-app", "browser"])
+                          );
+                          setPushedMsgNote(
+                            `${agentData.pushMessages.length} push notifikasi dikirim ke panel notifikasi tim.`
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>Push Semua ke Tim</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {agentData.pushMessages.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Tidak ada pesan pengingat mendesak saat ini.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {agentData.pushMessages.map((msg, idx) => {
+                        const contact = findMemberContact(msg.recipientName);
+                        const waPhone = (contact?.phone || "").replace(/[^0-9]/g, "");
+                        const waHref = waPhone
+                          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg.message)}`
+                          : `https://wa.me/?text=${encodeURIComponent(msg.message)}`;
+                        const mailHref = `mailto:${encodeURIComponent(contact?.email || "")}?subject=${encodeURIComponent(msg.title)}&body=${encodeURIComponent(msg.message)}`;
+                        return (
+                          <div
+                            key={idx}
+                            className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-bold text-slate-900">
+                                  {msg.recipientName}{" "}
+                                  <span className="font-normal text-slate-500">
+                                    ({msg.department})
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-medium text-slate-600">
+                                  {msg.title}
+                                </div>
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  msg.urgency === "Tinggi"
+                                    ? "bg-red-100 text-red-700"
+                                    : msg.urgency === "Sedang"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                Urgensi: {msg.urgency}
+                              </span>
+                            </div>
+
+                            <pre className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
+                              {msg.message}
+                            </pre>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {onPushNotification && (
+                                <button
+                                  type="button"
+                                  onClick={() => dispatchSinglePush(msg, ["in-app", "browser"])}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer"
+                                >
+                                  <BellRing className="w-3 h-3" />
+                                  Push Notifikasi
+                                </button>
+                              )}
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                WhatsApp
+                              </a>
+                              <a
+                                href={mailHref}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
+                              >
+                                <Mail className="w-3 h-3" />
+                                Email
+                              </a>
+                              {aiConfigStatus?.webhookConfigured && (
+                                <button
+                                  type="button"
+                                  disabled={webhookSendingIdx === idx}
+                                  onClick={() => void sendToWebhook(msg, idx)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                                >
+                                  {webhookSendingIdx === idx ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Webhook className="w-3 h-3" />
+                                  )}
+                                  Push Webhook
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyWhatsApp(msg.message, idx)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 rounded-md hover:bg-slate-200 cursor-pointer"
+                              >
+                                {copiedIndex === idx ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                {copiedIndex === idx ? "Tersalin" : "Salin"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Recommendations */}
+                {agentData.recommendations.length > 0 && (
+                  <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-blue-900">
+                      Rekomendasi Agen AI
+                    </h3>
+                    <ul className="space-y-1 text-xs text-blue-950">
+                      {agentData.recommendations.map((rec, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="font-mono font-bold text-blue-700">{i + 1}.</span>
+                          <span>{rec}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <p className="text-sm font-bold text-slate-900">
+                    Agen AI Manajer Proyek
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Memindai seluruh detail rencana kerja, baseline, dan beban tim untuk menghasilkan peringatan dini, rekomendasi tindak lanjut, dan push message siap kirim ke setiap anggota tim.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void runAgentManage()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Jalankan Pemindaian Agen</span>
+                </button>
+              </div>
+            )
           ) : activeMode === "audit" ? (
             auditText ? (
               <div className="space-y-3">

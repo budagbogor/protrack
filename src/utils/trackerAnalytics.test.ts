@@ -1,0 +1,213 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addDaysToDate,
+  addMonthsToDate,
+  buildGanttHeaderSegments,
+  buildProjectMonthSpans,
+  clampDateToRange,
+  computeDashboardMetrics,
+  computeDiagnostics,
+  countWorkdays,
+  diffDays,
+  exportTasksToCSV,
+  formatDateIndo,
+  generateDeptPrefix,
+  generateProjectCode,
+  generateUniqueTaskId,
+  getExpectedProgress,
+  isValidIsoDate,
+  normalizeTask,
+} from "./trackerAnalytics.ts";
+import { DEFAULT_PROJECT_CONFIG, ActionTask } from "../types/actionPlan.ts";
+
+function makeTask(overrides: Partial<ActionTask> = {}): ActionTask {
+  return normalizeTask({
+    id: "OPR-01",
+    title: "Tes Rencana Kerja",
+    department: "Operation",
+    phase: "Eksekusi",
+    pic: "Budi",
+    startDate: "2027-01-01",
+    deadline: "2027-01-31",
+    progress: 50,
+    status: "In Progress",
+    priority: "Tinggi",
+    lastUpdateNote: "Berjalan lancar",
+    ...overrides,
+  });
+}
+
+describe("trackerAnalytics date helpers", () => {
+  it("validates ISO dates accurately", () => {
+    assert.equal(isValidIsoDate("2027-02-28"), true);
+    assert.equal(isValidIsoDate("2027-02-29"), false);
+    assert.equal(isValidIsoDate("2028-02-29"), true);
+    assert.equal(isValidIsoDate("invalid"), false);
+    assert.equal(isValidIsoDate("2027-13-01"), false);
+  });
+
+  it("computes date differences and arithmetic accurately", () => {
+    assert.equal(diffDays("2027-01-01", "2027-01-31"), 30);
+    assert.equal(addDaysToDate("2027-01-31", 1), "2027-02-01");
+    assert.equal(addMonthsToDate("2027-01-31", 1), "2027-02-28");
+    assert.equal(addMonthsToDate("2027-01-01", 12), "2028-01-01");
+    assert.equal(clampDateToRange("2026-12-01", "2027-01-01", "2027-03-31"), "2027-01-01");
+    assert.equal(clampDateToRange("2027-05-01", "2027-01-01", "2027-03-31"), "2027-03-31");
+  });
+
+  it("counts workdays in O(1) across short and multi-year spans", () => {
+    // 2027-01-04 (Mon) to 2027-01-10 (Sun) = 5 mon-fri, 6 mon-sat, 7 all-days
+    assert.equal(countWorkdays("2027-01-04", "2027-01-10", "mon-fri"), 5);
+    assert.equal(countWorkdays("2027-01-04", "2027-01-10", "mon-sat"), 6);
+    assert.equal(countWorkdays("2027-01-04", "2027-01-10", "all-days"), 7);
+    assert.equal(countWorkdays("2027-01-10", "2027-01-04", "mon-fri"), 0);
+    // Multi-year span (2027-01-01 to 2029-12-31)
+    assert.ok(countWorkdays("2027-01-01", "2029-12-31", "mon-fri") > 750);
+  });
+
+  it("formats Indonesian dates cleanly", () => {
+    assert.equal(formatDateIndo("2027-02-15"), "15 Feb");
+    assert.equal(formatDateIndo("2027-02-15", true), "15 Feb 2027");
+  });
+});
+
+describe("trackerAnalytics timeline & normalization", () => {
+  it("switches Gantt headers between monthly and quarterly automatically", () => {
+    const shortSpans = buildProjectMonthSpans("2027-01-01", "2027-03-31");
+    assert.equal(shortSpans.length, 3);
+
+    const shortHeaders = buildGanttHeaderSegments("2027-01-01", "2027-03-31");
+    assert.equal(shortHeaders.length, 3);
+    assert.equal(shortHeaders[0].label, "Januari 2027");
+
+    const multiYearHeaders = buildGanttHeaderSegments("2027-01-01", "2028-12-31");
+    assert.equal(multiYearHeaders.length, 8);
+    assert.equal(multiYearHeaders[0].label, "Q1 '27");
+  });
+
+  it("normalizes invalid task fields safely", () => {
+    const task = normalizeTask({
+      id: "  ABC-1  ",
+      progress: 140,
+      status: "Invalid" as ActionTask["status"],
+      priority: "Super" as ActionTask["priority"],
+      phase: "Unknown" as ActionTask["phase"],
+      startDate: "2027-03-10",
+      deadline: "2027-03-01",
+    });
+    assert.equal(task.id, "ABC-1");
+    assert.equal(task.progress, 100);
+    assert.equal(task.status, "Completed");
+    assert.equal(task.priority, "Sedang");
+    assert.equal(task.phase, "Eksekusi");
+    assert.equal(task.startDate, "2027-03-01");
+    assert.equal(task.deadline, "2027-03-10");
+  });
+
+  it("generates unique task IDs even after deletions", () => {
+    assert.equal(generateDeptPrefix("Supply Chain"), "SC");
+    assert.equal(generateDeptPrefix("Human Capital"), "HC");
+    assert.equal(generateDeptPrefix("Operation"), "OPE");
+    const existing = [makeTask({ id: "OPE-01" }), makeTask({ id: "OPE-03" })];
+    // length is 2 -> candidate OPE-03 collides -> should skip to OPE-04
+    assert.equal(generateUniqueTaskId("Operation", existing), "OPE-04");
+  });
+
+  it("generates unique project codes across workspaces", () => {
+    const existing = [
+      {
+        id: "p1",
+        createdAt: "",
+        updatedAt: "",
+        config: { ...DEFAULT_PROJECT_CONFIG, projectCode: "PRJ-2027-01" },
+        departments: ["Operation"],
+        tasks: [],
+        simulatedDate: "2027-01-01",
+      },
+      {
+        id: "p2",
+        createdAt: "",
+        updatedAt: "",
+        config: { ...DEFAULT_PROJECT_CONFIG, projectCode: "PRJ-2027-03" },
+        departments: ["Operation"],
+        tasks: [],
+        simulatedDate: "2027-01-01",
+      },
+    ];
+    assert.equal(generateProjectCode(existing, 2027), "PRJ-2027-04");
+  });
+});
+
+describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
+  it("computes expected progress and diagnostic buckets accurately", () => {
+    const missed = makeTask({
+      id: "T-1",
+      startDate: "2027-01-10",
+      deadline: "2027-02-20",
+      progress: 0,
+      status: "Not Started",
+    });
+    const overdue = makeTask({
+      id: "T-2",
+      startDate: "2027-01-01",
+      deadline: "2027-02-10",
+      progress: 40,
+      status: "Overdue",
+    });
+    const behind = makeTask({
+      id: "T-3",
+      startDate: "2027-01-01",
+      deadline: "2027-03-01",
+      progress: 10,
+      status: "In Progress",
+    });
+    const done = makeTask({
+      id: "T-4",
+      progress: 100,
+      status: "Completed",
+    });
+
+    assert.equal(getExpectedProgress(overdue, "2027-02-15"), 100);
+    assert.equal(getExpectedProgress(missed, "2027-01-05"), 0);
+
+    const diag = computeDiagnostics(
+      [missed, overdue, behind, done],
+      "2027-02-15",
+      DEFAULT_PROJECT_CONFIG
+    );
+    assert.deepEqual(diag.missedStart.map((t) => t.id), ["T-1"]);
+    assert.deepEqual(diag.shouldBeDone.map((t) => t.id), ["T-2"]);
+    assert.deepEqual(diag.dueSoonOrOverdue.map((t) => t.id), ["T-2"]);
+    assert.ok(diag.behindSchedule.some((t) => t.id === "T-3"));
+  });
+
+  it("computes dashboard metrics for ALL scope", () => {
+    const tasks = [
+      makeTask({ id: "A", department: "Operation", phase: "Inisiasi", progress: 100, status: "Completed" }),
+      makeTask({ id: "B", department: "Engineering", phase: "Eksekusi", progress: 50, status: "In Progress" }),
+    ];
+    const metrics = computeDashboardMetrics(
+      tasks,
+      ["Operation", "Engineering"],
+      "ALL",
+      "2027-01-15",
+      DEFAULT_PROJECT_CONFIG
+    );
+    assert.equal(metrics.totalTasks, 2);
+    assert.equal(metrics.completedCount, 1);
+    assert.equal(metrics.readinessPct, 75);
+    assert.equal(metrics.phaseStats.length, 5);
+  });
+
+  it("protects CSV export against formula injection", () => {
+    const malicious = makeTask({
+      title: "=HYPERLINK(\"http://evil.example\",\"click\")",
+      lastUpdateNote: "+cmd|' /C calc'!A0",
+    });
+    const csv = exportTasksToCSV([malicious]);
+    assert.ok(csv.startsWith("\uFEFF"));
+    assert.ok(csv.includes("'=HYPERLINK"));
+    assert.ok(csv.includes("'+cmd"));
+  });
+});

@@ -1,0 +1,61 @@
+import dotenv from "dotenv";
+import { Pool } from "pg";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config();
+
+const connectionString = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error("Missing DATABASE_URL_UNPOOLED / DATABASE_URL in .env.local");
+  process.exit(1);
+}
+
+const pool = new Pool({ connectionString });
+
+async function migrate() {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        config JSONB NOT NULL,
+        departments JSONB NOT NULL DEFAULT '[]'::jsonb,
+        team_members JSONB NOT NULL DEFAULT '[]'::jsonb,
+        notifications JSONB NOT NULL DEFAULT '[]'::jsonb,
+        simulated_date TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+
+      ALTER TABLE projects
+        ADD COLUMN IF NOT EXISTS team_members JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS notifications JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+      CREATE INDEX IF NOT EXISTS projects_user_id_idx ON projects (user_id);
+
+      CREATE TABLE IF NOT EXISTS tasks (
+        pk TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+
+      CREATE INDEX IF NOT EXISTS tasks_user_project_idx ON tasks (user_id, project_id);
+    `);
+    console.log(
+      "Migration completed: projects (with team_members & notifications) & tasks tables ready (RLS disabled for Realtime compatibility)."
+    );
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+migrate().catch((err) => {
+  console.error("Migration failed:", err);
+  process.exit(1);
+});

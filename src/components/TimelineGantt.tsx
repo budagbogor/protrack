@@ -101,7 +101,7 @@ export function TimelineGantt({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Per Fase PMBOK
+              Per Fase Proyek
             </button>
           </div>
 
@@ -131,7 +131,7 @@ export function TimelineGantt({
           <div className="grid grid-cols-12 border-b border-slate-200 bg-slate-50/90 text-xs font-semibold text-slate-700">
             <div className="col-span-4 px-4 py-3 border-r border-slate-200">
               {groupBy === "phase"
-                ? "Fase PMBOK & Rencana Kerja"
+                ? "Fase Proyek & Rencana Kerja"
                 : "Departemen & Rencana Kerja"}
             </div>
             <div className="col-span-8 flex relative">
@@ -284,40 +284,74 @@ export function TimelineGantt({
                                 className="absolute inset-y-0 w-0.5 bg-blue-600/75 z-10 pointer-events-none"
                               />
 
-                              <button
-                                type="button"
-                                onClick={() => onOpenUpdateModal(task)}
-                                style={{
-                                  left: `${leftPct}%`,
-                                  width: `${Math.max(widthPct, 3)}%`,
-                                }}
-                                title={`${task.title} (${task.progress}% · ${task.status})`}
-                                className="relative h-7 rounded-md border border-slate-300/80 bg-slate-100 overflow-hidden text-left group focus:outline-none focus:ring-2 focus:ring-blue-500/40 z-20 transition-transform hover:scale-[1.01]"
-                              >
-                                <div
+                              <div className="relative w-full h-7">
+                                {task.baselineDeadline &&
+                                  task.baselineDeadline !== task.deadline && (() => {
+                                    const bStart = task.baselineStartDate || task.startDate;
+                                    const cBStart =
+                                      bStart < projectConfig.startDate
+                                        ? projectConfig.startDate
+                                        : bStart > projectConfig.endDate
+                                        ? projectConfig.endDate
+                                        : bStart;
+                                    const cBEnd =
+                                      task.baselineDeadline > projectConfig.endDate
+                                        ? projectConfig.endDate
+                                        : task.baselineDeadline < projectConfig.startDate
+                                        ? projectConfig.startDate
+                                        : task.baselineDeadline;
+                                    const bLeft =
+                                      (Math.max(0, diffDays(projectConfig.startDate, cBStart)) /
+                                        totalDays) *
+                                      100;
+                                    const bWidth =
+                                      (Math.max(1, diffDays(cBStart, cBEnd) + 1) / totalDays) * 100;
+                                    return (
+                                      <div
+                                        style={{
+                                          left: `${bLeft}%`,
+                                          width: `${Math.min(100 - bLeft, Math.max(bWidth, 2))}%`,
+                                        }}
+                                        title={`Baseline: ${formatDateIndo(bStart, true)} – ${formatDateIndo(task.baselineDeadline, true)}`}
+                                        className="absolute bottom-0 h-1 rounded-full bg-slate-400/60 z-10 pointer-events-none"
+                                      />
+                                    );
+                                  })()}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenUpdateModal(task)}
                                   style={{
-                                    width: `${task.progress}%`,
-                                    backgroundColor: cfg.hex,
+                                    left: `${leftPct}%`,
+                                    width: `${Math.min(100 - leftPct, Math.max(widthPct, 3))}%`,
                                   }}
-                                  className="h-full transition-all duration-300"
-                                />
-                                <div className="absolute inset-0 px-2 flex items-center justify-between text-[11px] font-mono font-semibold">
-                                  <span
-                                    className={`truncate ${
-                                      task.progress > 35
-                                        ? "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]"
-                                        : "text-slate-800"
-                                    }`}
-                                  >
-                                    {task.progress}%
-                                  </span>
-                                  {flag && widthPct > 14 && (
-                                    <span className="text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-white/90 text-slate-800 truncate ml-1">
-                                      {flag.label}
+                                  title={`${task.title} (${task.progress}% · ${task.status})`}
+                                  className="absolute inset-y-0 rounded-md border border-slate-300/80 bg-slate-100 overflow-hidden text-left group focus:outline-none focus:ring-2 focus:ring-blue-500/40 z-20 transition-transform hover:scale-[1.01]"
+                                >
+                                  <div
+                                    style={{
+                                      width: `${task.progress}%`,
+                                      backgroundColor: cfg.hex,
+                                    }}
+                                    className="h-full transition-all duration-300"
+                                  />
+                                  <div className="absolute inset-0 px-2 flex items-center justify-between text-[11px] font-mono font-semibold">
+                                    <span
+                                      className={`truncate ${
+                                        task.progress > 35
+                                          ? "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]"
+                                          : "text-slate-800"
+                                      }`}
+                                    >
+                                      {task.progress}%
                                     </span>
-                                  )}
-                                </div>
-                              </button>
+                                    {flag && widthPct > 14 && (
+                                      <span className="text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-white/90 text-slate-800 truncate ml-1">
+                                        {flag.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );

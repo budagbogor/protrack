@@ -4,7 +4,6 @@ import {
   Calendar,
   Check,
   Database,
-  RotateCcw,
   Sliders,
   UserCheck,
 } from "lucide-react";
@@ -29,7 +28,6 @@ interface ProjectSettingsProps {
   departmentsCount: number;
   tasksCount: number;
   onSaveConfig: (next: ProjectConfig) => void;
-  onResetConfig: () => void;
   onOpenDeptManager: () => void;
   onOpenDataModal: () => void;
 }
@@ -47,7 +45,6 @@ export function ProjectSettings({
   departmentsCount,
   tasksCount,
   onSaveConfig,
-  onResetConfig,
   onOpenDeptManager,
   onOpenDataModal,
 }: ProjectSettingsProps) {
@@ -171,14 +168,6 @@ export function ProjectSettings({
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            type="button"
-            onClick={onResetConfig}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Kembalikan Default</span>
-          </button>
-          <button
             type="submit"
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
           >
@@ -240,7 +229,28 @@ export function ProjectSettings({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div>
+            <label
+              htmlFor="cfg-type"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              Jenis Proyek
+            </label>
+            <select
+              id="cfg-type"
+              value={form.projectType || "Umum"}
+              onChange={(e) => updateField("projectType", e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+            >
+              <option value="Umum">Proyek Umum</option>
+              <option value="Produk / IT">Produk / IT &amp; Software</option>
+              <option value="Operasional / Buka Cabang">Operasional / Buka Cabang</option>
+              <option value="Konstruksi">Konstruksi &amp; Infrastruktur</option>
+              <option value="Marketing / Event">Marketing / Campaign / Event</option>
+              <option value="Kustom">Kustom</option>
+            </select>
+          </div>
           <div>
             <label
               htmlFor="cfg-period-label"

@@ -6,39 +6,139 @@ import {
   PMBOK_PHASES,
   PmbokPhase,
   ProjectConfig,
+  ProjectWorkspace,
   RoleScope,
   TaskStatus,
   WorkdaysMode,
   getDepartmentShortLabel,
+  getTodayIsoDate,
 } from "../types/actionPlan";
 
 const STORAGE_KEY = "launchtrack_q1_tasks_v2";
 const DEPTS_STORAGE_KEY = "launchtrack_q1_departments_v2";
 const SIM_DATE_KEY = "launchtrack_q1_sim_date_v2";
 const CONFIG_STORAGE_KEY = "launchtrack_q1_project_config_v1";
+const PROJECTS_STORE_KEY = "launchtrack_projects_v1";
+const ACTIVE_PROJECT_KEY = "launchtrack_active_project_id_v1";
 
-function normalizeTask(raw: Partial<ActionTask>): ActionTask {
+const VALID_STATUSES: Set<TaskStatus> = new Set([
+  "Completed",
+  "In Progress",
+  "At Risk",
+  "Overdue",
+  "Not Started",
+]);
+
+const VALID_PRIORITIES: Set<string> = new Set([
+  "Kritis",
+  "Tinggi",
+  "Sedang",
+  "Rendah",
+]);
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(dateStr: unknown): dateStr is string {
+  if (typeof dateStr !== "string" || !ISO_DATE_RE.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
   const validPhase = PMBOK_PHASES.includes(raw.phase as PmbokPhase)
     ? (raw.phase as PmbokPhase)
     : "Eksekusi";
+  const validStatus: TaskStatus = VALID_STATUSES.has(raw.status as TaskStatus)
+    ? (raw.status as TaskStatus)
+    : "Not Started";
+  const validPriority = VALID_PRIORITIES.has(String(raw.priority))
+    ? (raw.priority as ActionTask["priority"])
+    : "Sedang";
+  const progress =
+    typeof raw.progress === "number" && Number.isFinite(raw.progress)
+      ? Math.min(100, Math.max(0, Math.round(raw.progress)))
+      : 0;
+  const today = getTodayIsoDate();
+  const startDate = isValidIsoDate(raw.startDate) ? raw.startDate : today;
+  const deadline = isValidIsoDate(raw.deadline) ? raw.deadline : startDate;
+
+  const normStart = startDate <= deadline ? startDate : deadline;
+  const normEnd = startDate <= deadline ? deadline : startDate;
+  const baselineStartDate = isValidIsoDate(raw.baselineStartDate)
+    ? raw.baselineStartDate
+    : normStart;
+  const baselineDeadline = isValidIsoDate(raw.baselineDeadline)
+    ? raw.baselineDeadline
+    : normEnd;
+  const assignees = Array.isArray(raw.assignees)
+    ? raw.assignees.map((a) => String(a).trim()).filter(Boolean)
+    : undefined;
+  const comments = Array.isArray(raw.comments) ? raw.comments : [];
+
   return {
-    id: raw.id || `TSK-${Date.now()}`,
-    title: raw.title || "Rencana Kerja",
-    description: raw.description || "",
-    department: raw.department || "Operation",
+    id: raw.id && String(raw.id).trim() ? String(raw.id).trim() : `TSK-${Date.now()}`,
+    title: raw.title && String(raw.title).trim() ? String(raw.title).trim() : "Rencana Kerja",
+    description: typeof raw.description === "string" ? raw.description : "",
+    department:
+      raw.department && String(raw.department).trim()
+        ? String(raw.department).trim()
+        : "Operation",
     phase: validPhase,
-    pic: raw.pic || "-",
-    startDate: raw.startDate || "2027-01-01",
-    deadline: raw.deadline || "2027-03-31",
-    progress: typeof raw.progress === "number" ? raw.progress : 0,
-    status: raw.status || "Not Started",
-    priority: raw.priority || "Sedang",
-    lastUpdateNote: raw.lastUpdateNote || "",
-    blockerNote: raw.blockerNote,
-    lastUpdatedBy: raw.lastUpdatedBy || raw.pic || "-",
-    lastUpdatedAt: raw.lastUpdatedAt || "",
+    pic: raw.pic && String(raw.pic).trim() ? String(raw.pic).trim() : "-",
+    assignees,
+    startDate: normStart,
+    deadline: normEnd,
+    baselineStartDate,
+    baselineDeadline,
+    progress,
+    status: progress === 100 ? "Completed" : validStatus,
+    priority: validPriority,
+    lastUpdateNote: typeof raw.lastUpdateNote === "string" ? raw.lastUpdateNote : "",
+    blockerNote:
+      typeof raw.blockerNote === "string" && raw.blockerNote.trim()
+        ? raw.blockerNote.trim()
+        : undefined,
+    lastUpdatedBy:
+      typeof raw.lastUpdatedBy === "string" && raw.lastUpdatedBy.trim()
+        ? raw.lastUpdatedBy
+        : raw.pic || "-",
+    lastUpdatedAt: typeof raw.lastUpdatedAt === "string" ? raw.lastUpdatedAt : "",
     logs: Array.isArray(raw.logs) ? raw.logs : [],
+    comments,
   };
+}
+
+export function generateDeptPrefix(dept: string): string {
+  const letters = dept
+    .replace(/[^a-zA-Z\s]/g, "")
+    .trim()
+    .toUpperCase();
+  if (!letters) return "DIV";
+  const words = letters.split(/\s+/);
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0] + (words[2]?.[0] || "")).slice(0, 3);
+  }
+  return letters.slice(0, 3);
+}
+
+export function generateUniqueTaskId(
+  dept: string,
+  existingTasks: ActionTask[]
+): string {
+  const prefix = generateDeptPrefix(dept);
+  const existingIds = new Set(existingTasks.map((t) => t.id));
+  let counter = existingTasks.filter((t) => t.department === dept).length + 1;
+  let candidate = `${prefix}-${String(counter).padStart(2, "0")}`;
+  while (existingIds.has(candidate)) {
+    counter++;
+    candidate = `${prefix}-${String(counter).padStart(2, "0")}`;
+  }
+  return candidate;
 }
 
 export const TaskRepository = {
@@ -128,6 +228,117 @@ export const TaskRepository = {
   },
 };
 
+export interface ProjectStoreState {
+  projects: ProjectWorkspace[];
+  activeProjectId: string;
+}
+
+export const ProjectStore = {
+  load(
+    seedTasks: ActionTask[],
+    defaultSimDate: string,
+    defaultConfig: ProjectConfig = DEFAULT_PROJECT_CONFIG,
+    defaultDepts: string[] = DEFAULT_DEPARTMENTS
+  ): ProjectStoreState {
+    try {
+      const rawProjects = localStorage.getItem(PROJECTS_STORE_KEY);
+      const rawActiveId = localStorage.getItem(ACTIVE_PROJECT_KEY);
+      if (rawProjects) {
+        const parsed = JSON.parse(rawProjects);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const normalized: ProjectWorkspace[] = parsed.map((p: Partial<ProjectWorkspace>, idx: number) => {
+            const cfg: ProjectConfig = {
+              ...defaultConfig,
+              ...(p.config && typeof p.config === "object" ? p.config : {}),
+            };
+            const depts =
+              Array.isArray(p.departments) && p.departments.length > 0
+                ? p.departments
+                : defaultDepts;
+            const tasks = Array.isArray(p.tasks) ? p.tasks.map(normalizeTask) : [];
+            const simDate = isValidIsoDate(p.simulatedDate)
+              ? p.simulatedDate
+              : clampDateToRange(defaultSimDate, cfg.startDate, cfg.endDate);
+            return {
+              id: typeof p.id === "string" && p.id.trim() ? p.id : `prj-${idx + 1}`,
+              createdAt: p.createdAt || new Date().toISOString(),
+              updatedAt: p.updatedAt || new Date().toISOString(),
+              config: cfg,
+              departments: depts,
+              tasks,
+              simulatedDate: simDate,
+              teamMembers: Array.isArray(p.teamMembers) ? p.teamMembers : [],
+              notifications: Array.isArray(p.notifications) ? p.notifications : [],
+            };
+          });
+          const activeExists = normalized.some((p) => p.id === rawActiveId);
+          return {
+            projects: normalized,
+            activeProjectId: activeExists && rawActiveId ? rawActiveId : normalized[0].id,
+          };
+        }
+      }
+    } catch {
+      // Fallback to migration below
+    }
+
+    // One-time migration from legacy single-project keys
+    const migratedConfig = TaskRepository.loadProjectConfig(defaultConfig);
+    const migratedDepts = TaskRepository.loadDepartments(defaultDepts);
+    const migratedTasks = TaskRepository.loadTasks(seedTasks);
+    const migratedSimDate = clampDateToRange(
+      TaskRepository.loadSimulatedDate(defaultSimDate),
+      migratedConfig.startDate,
+      migratedConfig.endDate
+    );
+    const now = new Date().toISOString();
+    const initialProject: ProjectWorkspace = {
+      id: "prj-default",
+      createdAt: now,
+      updatedAt: now,
+      config: migratedConfig,
+      departments: migratedDepts,
+      tasks: migratedTasks,
+      simulatedDate: migratedSimDate,
+    };
+    return {
+      projects: [initialProject],
+      activeProjectId: initialProject.id,
+    };
+  },
+  save(projects: ProjectWorkspace[], activeProjectId: string): void {
+    try {
+      localStorage.setItem(PROJECTS_STORE_KEY, JSON.stringify(projects));
+      localStorage.setItem(ACTIVE_PROJECT_KEY, activeProjectId);
+    } catch {
+      // Ignore quota errors cleanly
+    }
+  },
+  clearAll(): void {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(DEPTS_STORAGE_KEY);
+      localStorage.removeItem(SIM_DATE_KEY);
+      localStorage.removeItem(CONFIG_STORAGE_KEY);
+      localStorage.removeItem(PROJECTS_STORE_KEY);
+      localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    } catch {
+      // Ignore
+    }
+  },
+};
+
+export function generateProjectCode(existingProjects: ProjectWorkspace[], year = new Date().getFullYear()): string {
+  const existingCodes = new Set(existingProjects.map((p) => p.config.projectCode.toUpperCase()));
+  let seq = existingProjects.length + 1;
+  let candidate = `PRJ-${year}-${String(seq).padStart(2, "0")}`;
+  while (existingCodes.has(candidate.toUpperCase())) {
+    seq++;
+    candidate = `PRJ-${year}-${String(seq).padStart(2, "0")}`;
+  }
+  return candidate;
+}
+
 export function parseDateUTC(dateStr: string): number {
   const [y, m, d] = dateStr.split("-").map(Number);
   return Date.UTC(y, (m || 1) - 1, d || 1);
@@ -167,18 +378,24 @@ export function countWorkdays(
   toDate: string,
   mode: WorkdaysMode
 ): number {
-  if (fromDate > toDate) return 0;
-  if (mode === "all-days") return diffDays(fromDate, toDate) + 1;
-  const startMs = parseDateUTC(fromDate);
-  const endMs = parseDateUTC(toDate);
-  const step = 1000 * 60 * 60 * 24;
-  let count = 0;
-  for (let ms = startMs; ms <= endMs; ms += step) {
-    const day = new Date(ms).getUTCDay();
+  if (!isValidIsoDate(fromDate) || !isValidIsoDate(toDate) || fromDate > toDate) {
+    return 0;
+  }
+  const totalDays = diffDays(fromDate, toDate) + 1;
+  if (mode === "all-days") return totalDays;
+
+  const workdaysPerWeek = mode === "mon-fri" ? 5 : 6;
+  const fullWeeks = Math.floor(totalDays / 7);
+  const remainder = totalDays % 7;
+  let count = fullWeeks * workdaysPerWeek;
+
+  const startDay = new Date(parseDateUTC(fromDate)).getUTCDay();
+  for (let i = 0; i < remainder; i++) {
+    const day = (startDay + i) % 7;
     if (mode === "mon-fri") {
       if (day >= 1 && day <= 5) count++;
-    } else if (mode === "mon-sat") {
-      if (day >= 1 && day <= 6) count++;
+    } else if (day >= 1 && day <= 6) {
+      count++;
     }
   }
   return count;
@@ -720,7 +937,7 @@ export function exportTasksToCSV(tasks: ActionTask[]): string {
   const headers = [
     "ID",
     "Nama Rencana Kerja",
-    "Fase PMBOK",
+    "Fase Proyek",
     "Departemen",
     "PIC",
     "Waktu Mulai",
@@ -735,8 +952,12 @@ export function exportTasksToCSV(tasks: ActionTask[]): string {
   ];
 
   const escape = (val: string | number | undefined) => {
-    const str = String(val ?? "");
-    if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    let str = String(val ?? "");
+    // Guard against CSV formula injection in spreadsheet apps (Excel/Sheets)
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
+    if (str.includes(",") || str.includes('"') || str.includes("\n") || str.includes("\r")) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
@@ -764,6 +985,164 @@ export function exportTasksToCSV(tasks: ActionTask[]): string {
   );
 
   return "\uFEFF" + [headers.join(","), ...rows].join("\n");
+}
+
+export function getBaselineVarianceDays(task: ActionTask): number {
+  const base = task.baselineDeadline && isValidIsoDate(task.baselineDeadline)
+    ? task.baselineDeadline
+    : task.deadline;
+  if (!isValidIsoDate(task.deadline) || !isValidIsoDate(base)) return 0;
+  return diffDays(base, task.deadline);
+}
+
+export interface ProjectConclusion {
+  health: "Sehat" | "Perlu Perhatian" | "Kritis";
+  headline: string;
+  summaryPoints: string[];
+  baselineSlipCount: number;
+  maxSlipDays: number;
+  overloadedPics: Array<{ pic: string; activeCount: number }>;
+  topRecommendations: string[];
+}
+
+export function computeProjectConclusion(
+  metrics: DashboardMetrics,
+  diagnostics: ReturnType<typeof computeDiagnostics>,
+  tasks: ActionTask[],
+  config: ProjectConfig,
+  simulatedDate: string
+): ProjectConclusion {
+  if (tasks.length === 0) {
+    return {
+      health: "Sehat",
+      headline: "Belum ada rencana kerja terdaftar pada proyek ini.",
+      summaryPoints: [
+        "Tambahkan rencana kerja melalui tombol + Tambah Rencana atau impor dari file Excel (.xlsx).",
+        "Daftarkan anggota tim/PIC agar beban kerja dan notifikasi otomatis dapat dipetakan.",
+      ],
+      baselineSlipCount: 0,
+      maxSlipDays: 0,
+      overloadedPics: [],
+      topRecommendations: [
+        "Buat struktur fase & target awal lalu kunci Baseline sebagai acuan evaluasi.",
+        "Tambahkan minimal 1 anggota tim/PIC per departemen untuk kolaborasi & reminder otomatis.",
+        "Konfigurasikan Provider AI agar Agen Manajer Proyek dapat memantau risiko secara aktif.",
+      ],
+    };
+  }
+
+  const variancePct = metrics.readinessPct - metrics.expectedPacePct;
+  const daysToGoLive = Math.max(0, diffDays(simulatedDate, config.goLiveDate));
+  const remWorkdays = countWorkdays(simulatedDate, config.endDate, config.workdays);
+
+  let baselineSlipCount = 0;
+  let maxSlipDays = 0;
+  const activeByPic = new Map<string, number>();
+
+  for (const t of tasks) {
+    const slip = getBaselineVarianceDays(t);
+    if (slip > 0) {
+      baselineSlipCount++;
+      if (slip > maxSlipDays) maxSlipDays = slip;
+    }
+    if (t.status !== "Completed") {
+      const picKey = (t.pic || "-").trim();
+      if (picKey && picKey !== "-") {
+        activeByPic.set(picKey, (activeByPic.get(picKey) ?? 0) + 1);
+      }
+    }
+  }
+
+  const overloadedPics = Array.from(activeByPic.entries())
+    .filter(([, count]) => count >= 3)
+    .sort((a, b) => b[1] - a[1])
+    .map(([pic, activeCount]) => ({ pic, activeCount }));
+
+  const laggingDepts = [...metrics.departmentStats]
+    .filter((d) => d.total > 0 && d.readinessPct < d.expectedPct)
+    .sort((a, b) => a.readinessPct - b.readinessPct);
+
+  const bottleneckPhase = [...metrics.phaseStats]
+    .filter((p) => p.total > 0 && p.atRiskOrOverdue > 0)
+    .sort((a, b) => b.atRiskOrOverdue - a.atRiskOrOverdue)[0];
+
+  const health: "Sehat" | "Perlu Perhatian" | "Kritis" =
+    metrics.overdueCount >= 2 || variancePct < -config.behindTolerancePct
+      ? "Kritis"
+      : metrics.atRiskCount + metrics.overdueCount > 0 || variancePct < -5 || baselineSlipCount > 0
+      ? "Perlu Perhatian"
+      : "Sehat";
+
+  const headline =
+    health === "Kritis"
+      ? `Proyek tertinggal ${Math.abs(variancePct)}% dari target dengan ${metrics.overdueCount + metrics.atRiskCount} aktivitas bermasalah.`
+      : health === "Perlu Perhatian"
+      ? `Proyek berjalan cukup baik (${metrics.readinessPct}%), namun terdapat deviasi atau pergeseran baseline yang perlu ditindaklanjuti.`
+      : `Proyek berada di jalur yang sehat (${metrics.readinessPct}% vs target ${metrics.expectedPacePct}%).`;
+
+  const summaryPoints: string[] = [
+    `Kesiapan aktual ${metrics.readinessPct}% dibandingkan target ${metrics.expectedPacePct}% (${variancePct >= 0 ? "+" : ""}${variancePct}%), tersisa ${daysToGoLive} hari kalender (${remWorkdays} hari kerja) menuju Go-Live.`,
+    `${metrics.completedCount} dari ${metrics.totalTasks} rencana selesai; ${diagnostics.missedStart.length} belum mulai lewat jadwal, ${diagnostics.behindSchedule.length} tertinggal progres, ${diagnostics.dueSoonOrOverdue.length} mendekati/lewat tenggat.`,
+  ];
+
+  if (laggingDepts.length > 0) {
+    summaryPoints.push(
+      `Departemen prioritas pemantauan: ${laggingDepts
+        .slice(0, 3)
+        .map((d) => `${d.department} (${d.readinessPct}% vs ${d.expectedPct}%)`)
+        .join(", ")}.`
+    );
+  }
+  if (bottleneckPhase) {
+    summaryPoints.push(
+      `Hambatan utama berada di fase ${bottleneckPhase.phase} (${bottleneckPhase.atRiskOrOverdue} item deviasi).`
+    );
+  }
+  if (baselineSlipCount > 0) {
+    summaryPoints.push(
+      `${baselineSlipCount} aktivitas bergeser melewati baseline awal (pergeseran terbesar +${maxSlipDays} hari).`
+    );
+  }
+
+  const topRecommendations: string[] = [];
+  if (diagnostics.dueSoonOrOverdue.length > 0) {
+    topRecommendations.push(
+      `Eskalasi & kirim pengingat segera untuk ${diagnostics.dueSoonOrOverdue.length} aktivitas yang mendekati/melewati tenggat.`
+    );
+  }
+  if (laggingDepts.length > 0) {
+    topRecommendations.push(
+      `Lakukan rapat koordinasi percepatan dengan ${laggingDepts[0].department} untuk menutup kesenjangan ${Math.max(0, laggingDepts[0].expectedPct - laggingDepts[0].readinessPct)}%.`
+    );
+  }
+  if (overloadedPics.length > 0) {
+    topRecommendations.push(
+      `Tinjau distribusi beban kerja PIC: ${overloadedPics
+        .slice(0, 2)
+        .map((p) => `${p.pic} (${p.activeCount} tugas aktif)`)
+        .join(", ")}.`
+    );
+  }
+  if (baselineSlipCount > 0) {
+    topRecommendations.push(
+      `Evaluasi ulang ${baselineSlipCount} aktivitas yang melampaui baseline dan komunikasikan jadwal revisi ke sponsor proyek.`
+    );
+  }
+  if (topRecommendations.length < 3) {
+    topRecommendations.push(
+      "Pertahankan pembaruan progres dan diskusi tim secara berkala agar deviasi terdeteksi lebih awal."
+    );
+  }
+
+  return {
+    health,
+    headline,
+    summaryPoints,
+    baselineSlipCount,
+    maxSlipDays,
+    overloadedPics,
+    topRecommendations: topRecommendations.slice(0, 4),
+  };
 }
 
 export function downloadFile(content: string, filename: string, mimeType: string) {

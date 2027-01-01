@@ -26,6 +26,12 @@
   }
 }
 
+/* Visually masks API keys like password bullets WITHOUT triggering browser password generators/autofill */
+.masked-secret-input {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+
 /* Custom subtle range slider styling */
 input[type="range"].progress-slider {
   -webkit-appearance: none;
@@ -70,4 +76,45 @@ input[type="range"].progress-slider::-webkit-slider-thumb:hover {
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+/* Range slider thumb focus ring for keyboard accessibility */
+input[type="range"].progress-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25);
+}
+
+input[type="range"].progress-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+}
+
+/* Print-friendly Executive Report layout */
+@media print {
+  aside,
+  header button,
+  header select,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  section,
+  .border {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
 }

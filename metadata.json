@@ -1,6 +1,6 @@
 {
-  "name": "LaunchTrack Q1",
-  "description": "Platform pemantauan kesiapan program lintas departemen (1 Januari – 31 Maret) menjelang Go-Live 1 April dengan Agen AI Pemantau & Reminder berbasis Gemini.",
+  "name": "LaunchTrack PMBOK",
+  "description": "Platform pemantauan kesiapan proyek lintas departemen berbasis 5 fase PMBOK sederhana dengan visualisasi Gantt adaptif dan analisis risiko berbasis Gemini AI.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

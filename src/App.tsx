@@ -1,22 +1,33 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bell,
   BellRing,
   Building2,
-  Calendar,
   CheckCircle2,
+  Cloud,
   Database,
   FileSpreadsheet,
+  FileText,
+  FolderPlus,
   HelpCircle,
+  KeyRound,
   LayoutDashboard,
   ListTodo,
+  Lock,
   Menu,
   Plus,
   Settings,
+  Trash2,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { ActionPlanTracker } from "./components/ActionPlanTracker";
 import { AiMonitoringPanel } from "./components/AiMonitoringPanel";
+import {
+  AiProviderModal,
+  type PublicAiConfigStatus,
+} from "./components/AiProviderModal";
 import { ExecutiveDashboard } from "./components/ExecutiveDashboard";
 import {
   DataManagementModal,
@@ -24,61 +35,147 @@ import {
   TaskFormModal,
   UpdateProgressModal,
 } from "./components/Modals";
+import { NewProjectWizard } from "./components/NewProjectWizard";
+import { NeonAuthModal, type NeonSessionUser } from "./components/NeonAuthModal";
+import { NotificationDrawer } from "./components/NotificationDrawer";
 import { ProjectSettings } from "./components/ProjectSettings";
+import { TeamResourceModal } from "./components/TeamResourceModal";
 import { TimelineGantt } from "./components/TimelineGantt";
 import { UserGuide } from "./components/UserGuide";
-import { SEED_TASKS } from "./data/seedData";
+import { authClient, getAccessToken } from "./lib/neonAuth";
+import {
+  fetchSealedLiveQuery,
+  realtimeClient,
+  type LiveTaskRow,
+} from "./lib/neonRealtime";
 import {
   ActionTask,
   AppView,
   DEFAULT_DEPARTMENTS,
   DEFAULT_PROJECT_CONFIG,
-  DEFAULT_SIMULATED_DATE,
   Department,
-  PMBOK_PHASES,
   PmbokPhase,
   ProjectConfig,
+  ProjectWorkspace,
   RoleScope,
+  TaskComment,
   TaskStatus,
+  TeamMember,
+  TeamNotification,
+  createEmptyProjectConfig,
+  getTodayIsoDate,
 } from "./types/actionPlan";
 import {
-  TaskRepository,
-  clampDateToRange,
+  ProjectStore,
   computeDashboardMetrics,
   computeDiagnostics,
   countWorkdays,
   diffDays,
-  downloadFile,
-  exportTasksToCSV,
   formatDateIndo,
+  generateUniqueTaskId,
+  normalizeTask,
 } from "./utils/trackerAnalytics";
 
-function generateDeptPrefix(dept: string): string {
-  const letters = dept
-    .replace(/[^a-zA-Z\s]/g, "")
-    .trim()
-    .toUpperCase();
-  if (!letters) return "DIV";
-  const words = letters.split(/\s+/);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0] + (words[2]?.[0] || "")).slice(0, 3);
-  }
-  return letters.slice(0, 3);
+function isWorkspacePlaceholder(p: ProjectWorkspace): boolean {
+  return (
+    p.id === "prj-placeholder" &&
+    p.tasks.length === 0 &&
+    (p.teamMembers?.length || 0) === 0 &&
+    (p.notifications?.length || 0) === 0 &&
+    !p.config.projectCode &&
+    !p.config.projectLead
+  );
 }
 
 export default function App() {
-  const [tasks, setTasks] = useState<ActionTask[]>(() =>
-    TaskRepository.loadTasks(SEED_TASKS)
+  const makeEmptyWorkspace = (depts: string[] = DEFAULT_DEPARTMENTS): ProjectWorkspace => {
+    const now = new Date().toISOString();
+    return {
+      id: "prj-placeholder",
+      createdAt: now,
+      updatedAt: now,
+      config: createEmptyProjectConfig(),
+      departments: [...depts],
+      tasks: [],
+      simulatedDate: getTodayIsoDate(),
+      teamMembers: [],
+      notifications: [],
+    };
+  };
+
+  const [store, setStore] = useState<{ projects: ProjectWorkspace[]; activeProjectId: string }>(
+    () => {
+      const initial = makeEmptyWorkspace();
+      return { projects: [initial], activeProjectId: initial.id };
+    }
   );
-  const [departments, setDepartments] = useState<string[]>(() =>
-    TaskRepository.loadDepartments(DEFAULT_DEPARTMENTS)
+  const { projects, activeProjectId } = store;
+  const activeProject =
+    projects.find((p) => p.id === activeProjectId) || projects[0];
+  const tasks = activeProject.tasks;
+  const departments = activeProject.departments;
+  const projectConfig = activeProject.config;
+  const simulatedDate = getTodayIsoDate();
+
+  const [dbLoaded, setDbLoaded] = useState(false);
+  const [dbSyncState, setDbSyncState] = useState<"loading" | "synced" | "saving" | "error">(
+    "loading"
   );
-  const [projectConfig, setProjectConfig] = useState<ProjectConfig>(() =>
-    TaskRepository.loadProjectConfig(DEFAULT_PROJECT_CONFIG)
-  );
-  const [simulatedDate, setSimulatedDate] = useState<string>(() =>
-    TaskRepository.loadSimulatedDate(DEFAULT_SIMULATED_DATE)
-  );
+  const skipNextAutoSaveRef = useRef(true);
+  const syncAbortRef = useRef<AbortController | null>(null);
+  const syncSeqRef = useRef(0);
+  const lastLocalSaveAtRef = useRef(0);
+
+  const updateActiveProject = (
+    updater: (project: ProjectWorkspace) => ProjectWorkspace
+  ) => {
+    setStore((prev) => {
+      let nextActiveId = prev.activeProjectId;
+      const nextProjects = prev.projects.map((p) => {
+        if (p.id !== prev.activeProjectId) return p;
+        const updated = updater(p);
+        const promotedId =
+          p.id === "prj-placeholder"
+            ? `prj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+            : p.id;
+        nextActiveId = promotedId;
+        return {
+          ...updated,
+          id: promotedId,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+      return { projects: nextProjects, activeProjectId: nextActiveId };
+    });
+  };
+
+  const setTasks = (
+    action: ActionTask[] | ((prev: ActionTask[]) => ActionTask[])
+  ) => {
+    updateActiveProject((p) => ({
+      ...p,
+      tasks: typeof action === "function" ? action(p.tasks) : action,
+    }));
+  };
+
+  const setDepartments = (
+    action: string[] | ((prev: string[]) => string[])
+  ) => {
+    updateActiveProject((p) => ({
+      ...p,
+      departments: typeof action === "function" ? action(p.departments) : action,
+    }));
+  };
+
+  const setProjectConfig = (
+    action: ProjectConfig | ((prev: ProjectConfig) => ProjectConfig)
+  ) => {
+    updateActiveProject((p) => ({
+      ...p,
+      config: typeof action === "function" ? action(p.config) : action,
+    }));
+  };
+
   const [activeScope, setActiveScope] = useState<RoleScope>("ALL");
   const [activeView, setActiveView] = useState<AppView>("dashboard");
   const [trackerMode, setTrackerMode] = useState<"table" | "gantt">("table");
@@ -90,35 +187,333 @@ export default function App() {
   const [editingTask, setEditingTask] = useState<ActionTask | null>(null);
   const [deptModalOpen, setDeptModalOpen] = useState(false);
   const [dataModalOpen, setDataModalOpen] = useState(false);
+  const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false);
+  const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState<string | null>(null);
+  const [neonModalOpen, setNeonModalOpen] = useState(false);
+  const [neonUser, setNeonUser] = useState<NeonSessionUser | null>(null);
+  const [neonSyncing, setNeonSyncing] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<string>("Tidak aktif");
+  const [authRefreshKey, setAuthRefreshKey] = useState(0);
+
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [aiProviderModalOpen, setAiProviderModalOpen] = useState(false);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [aiConfigStatus, setAiConfigStatus] = useState<PublicAiConfigStatus | null>(null);
+  const [activeActorName, setActiveActorName] = useState<string>("Manajemen / PMO");
+
+  const teamMembers: TeamMember[] = activeProject.teamMembers || [];
+  const notifications: TeamNotification[] = activeProject.notifications || [];
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+  const activeActorRole =
+    teamMembers.find((m) => m.name === activeActorName)?.role || "Manajemen";
+
+  useEffect(() => {
+    void fetch("/api/ai-config/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.status) setAiConfigStatus(data.status as PublicAiConfigStatus);
+      })
+      .catch(() => {
+        // Ignore offline check
+      });
+  }, []);
+
+  // Restore Neon Auth session on load / auth change
+  useEffect(() => {
+    if (!authClient) return;
+    let cancelled = false;
+    void authClient
+      .getSession()
+      .then((res) => {
+        if (cancelled) return;
+        const u = res?.data?.user;
+        setNeonUser(u ? { id: u.id, email: u.email, name: u.name } : null);
+      })
+      .catch(() => {
+        if (!cancelled) setNeonUser(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authRefreshKey]);
+
+  // Subscribe to Neon Realtime live task updates when signed in
+  useEffect(() => {
+    if (!neonUser || !realtimeClient) {
+      setRealtimeStatus("Tidak aktif");
+      return;
+    }
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    setRealtimeStatus("Menghubungkan...");
+
+    void (async () => {
+      try {
+        const sealed = await fetchSealedLiveQuery<LiveTaskRow>("tasks");
+        if (!active) return;
+        const sub = realtimeClient.subscribe(sealed);
+        const offState = sub.onStateChange((state) => {
+          if (!active) return;
+          if (state.status === "live") {
+            setRealtimeStatus("Live (Tersambung)");
+          } else if (state.status === "error" || state.status === "closed") {
+            setRealtimeStatus("Terputus");
+          } else {
+            setRealtimeStatus("Menghubungkan...");
+          }
+        });
+        const offChange = sub.onChange(() => {
+          if (!active) return;
+          if (Date.now() - lastLocalSaveAtRef.current < 2000) return;
+          void (async () => {
+            try {
+              const token = await getAccessToken();
+              const headers: Record<string, string> = {};
+              if (token) headers.Authorization = `Bearer ${token}`;
+              const res = await fetch("/api/neon/projects", { headers });
+              if (!res.ok || !active) return;
+              const data = await res.json();
+              if (!Array.isArray(data?.projects) || data.projects.length === 0) return;
+              const loaded: ProjectWorkspace[] = data.projects.map(
+                (p: Partial<ProjectWorkspace>, idx: number) => ({
+                  id: p.id || `prj-${idx + 1}`,
+                  createdAt: p.createdAt || new Date().toISOString(),
+                  updatedAt: p.updatedAt || new Date().toISOString(),
+                  config: { ...createEmptyProjectConfig(), ...(p.config || {}) },
+                  departments:
+                    Array.isArray(p.departments) && p.departments.length > 0
+                      ? p.departments
+                      : [...DEFAULT_DEPARTMENTS],
+                  tasks: Array.isArray(p.tasks) ? p.tasks.map(normalizeTask) : [],
+                  simulatedDate: getTodayIsoDate(),
+                  teamMembers: Array.isArray(p.teamMembers) ? p.teamMembers : [],
+                  notifications: Array.isArray(p.notifications) ? p.notifications : [],
+                })
+              );
+              skipNextAutoSaveRef.current = true;
+              setStore((prev) => ({
+                projects: loaded,
+                activeProjectId: loaded.some((p) => p.id === prev.activeProjectId)
+                  ? prev.activeProjectId
+                  : loaded[0].id,
+              }));
+            } catch {
+              // Silent refresh failure — next event or manual sync recovers
+            }
+          })();
+        });
+        unsubscribe = () => {
+          offChange();
+          offState();
+          sub.unsubscribe();
+        };
+      } catch {
+        if (active) setRealtimeStatus("Gagal tersambung");
+      }
+    })();
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [neonUser]);
+
+  const handleSyncToNeon = async (silent = false) => {
+    const persistable = projects.filter((p) => !isWorkspacePlaceholder(p));
+    syncAbortRef.current?.abort();
+    const controller = new AbortController();
+    syncAbortRef.current = controller;
+    const seq = ++syncSeqRef.current;
+
+    setNeonSyncing(true);
+    setDbSyncState("saving");
+    try {
+      const token = neonUser ? await getAccessToken() : null;
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      lastLocalSaveAtRef.current = Date.now();
+      const res = await fetch("/api/neon/projects/sync", {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({ projects: persistable, replaceAll: true }),
+      });
+      if (seq !== syncSeqRef.current) return;
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDbSyncState("error");
+        if (!silent) {
+          showToast(body.error || "Gagal sinkronisasi ke Neon Postgres.", "error");
+        }
+        return;
+      }
+      setDbSyncState("synced");
+      if (!silent) {
+        showToast(
+          `Berhasil sync ${body.syncedProjects ?? persistable.length} project ke Neon DB.`
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      if (seq !== syncSeqRef.current) return;
+      setDbSyncState("error");
+      if (!silent) {
+        showToast("Gagal terhubung ke server untuk sinkronisasi.", "error");
+      }
+    } finally {
+      if (seq === syncSeqRef.current) {
+        setNeonSyncing(false);
+      }
+    }
+  };
 
   const [toast, setToast] = useState<{
     message: string;
     tone: "success" | "error";
+    undoAction?: () => void;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    TaskRepository.saveTasks(tasks);
-  }, [tasks]);
+    document.title = `${projectConfig.projectTitle} — ${projectConfig.programPeriodLabel}`;
+  }, [projectConfig.projectTitle, projectConfig.programPeriodLabel]);
 
   useEffect(() => {
-    TaskRepository.saveDepartments(departments);
-  }, [departments]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (aiProviderModalOpen) setAiProviderModalOpen(false);
+        else if (teamModalOpen) setTeamModalOpen(false);
+        else if (notifDrawerOpen) setNotifDrawerOpen(false);
+        else if (neonModalOpen) setNeonModalOpen(false);
+        else if (newProjectWizardOpen) setNewProjectWizardOpen(false);
+        else if (updatingTask) setUpdatingTask(null);
+        else if (taskFormOpen) {
+          setTaskFormOpen(false);
+          setEditingTask(null);
+        } else if (deptModalOpen) setDeptModalOpen(false);
+        else if (dataModalOpen) setDataModalOpen(false);
+        else if (mobileMenuOpen) setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    aiProviderModalOpen,
+    teamModalOpen,
+    notifDrawerOpen,
+    neonModalOpen,
+    newProjectWizardOpen,
+    updatingTask,
+    taskFormOpen,
+    deptModalOpen,
+    dataModalOpen,
+    mobileMenuOpen,
+  ]);
 
   useEffect(() => {
-    TaskRepository.saveProjectConfig(projectConfig);
-  }, [projectConfig]);
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
+  // Hydrate primary workspace data directly from Neon Postgres (neondb)
   useEffect(() => {
-    TaskRepository.saveSimulatedDate(simulatedDate);
-  }, [simulatedDate]);
+    let cancelled = false;
+    syncAbortRef.current?.abort();
+    setDbLoaded(false);
+    setDbSyncState("loading");
+    void (async () => {
+      try {
+        // Purge any stale legacy localStorage simulation data
+        ProjectStore.clearAll();
+        const token = neonUser ? await getAccessToken() : null;
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch("/api/neon/projects", { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (cancelled) return;
+        const loaded: ProjectWorkspace[] = Array.isArray(data?.projects)
+          ? data.projects.map((p: Partial<ProjectWorkspace>, idx: number) => ({
+              id: p.id || `prj-${idx + 1}`,
+              createdAt: p.createdAt || new Date().toISOString(),
+              updatedAt: p.updatedAt || new Date().toISOString(),
+              config: { ...createEmptyProjectConfig(), ...(p.config || {}) },
+              departments:
+                Array.isArray(p.departments) && p.departments.length > 0
+                  ? p.departments
+                  : [...DEFAULT_DEPARTMENTS],
+              tasks: Array.isArray(p.tasks) ? p.tasks.map(normalizeTask) : [],
+              simulatedDate: getTodayIsoDate(),
+              teamMembers: Array.isArray(p.teamMembers) ? p.teamMembers : [],
+              notifications: Array.isArray(p.notifications) ? p.notifications : [],
+            }))
+          : [];
 
-  const showToast = (message: string, tone: "success" | "error" = "success") => {
-    setToast({ message, tone });
-    setTimeout(() => {
-      setToast((curr) => (curr?.message === message ? null : curr));
-    }, 3200);
+        skipNextAutoSaveRef.current = true;
+        if (loaded.length > 0) {
+          setStore({ projects: loaded, activeProjectId: loaded[0].id });
+        } else {
+          const fresh = makeEmptyWorkspace();
+          setStore({ projects: [fresh], activeProjectId: fresh.id });
+        }
+        setDbLoaded(true);
+        setDbSyncState("synced");
+      } catch {
+        if (!cancelled) {
+          setDbLoaded(true);
+          setDbSyncState("error");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [neonUser, authRefreshKey]);
+
+  // Auto-persist dynamic changes to Neon Postgres (neondb)
+  useEffect(() => {
+    if (!dbLoaded) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+    const isFreshEmpty =
+      projects.length === 1 &&
+      projects[0].tasks.length === 0 &&
+      (projects[0].teamMembers?.length || 0) === 0 &&
+      (projects[0].notifications?.length || 0) === 0 &&
+      projects[0].config.projectTitle === DEFAULT_PROJECT_CONFIG.projectTitle &&
+      !projects[0].config.projectCode &&
+      !projects[0].config.projectLead;
+    if (isFreshEmpty) return;
+
+    const timer = setTimeout(() => {
+      void handleSyncToNeon(true);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [projects, dbLoaded]);
+
+  const showToast = (
+    message: string,
+    tone: "success" | "error" = "success",
+    undoAction?: () => void
+  ) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, tone, undoAction });
+    toastTimerRef.current = setTimeout(
+      () => {
+        setToast((curr) => (curr?.message === message ? null : curr));
+      },
+      undoAction ? 5500 : 3200
+    );
   };
 
   const metrics = useMemo(
@@ -167,36 +562,78 @@ export default function App() {
         : 0,
     [simulatedDate, projectConfig.endDate, projectConfig.workdays]
   );
-  const elapsedDays = Math.min(
-    totalPeriodDays,
-    Math.max(1, diffDays(projectConfig.startDate, simulatedDate) + 1)
-  );
+  const elapsedDays =
+    simulatedDate < projectConfig.startDate
+      ? 0
+      : Math.min(
+          totalPeriodDays,
+          Math.max(1, diffDays(projectConfig.startDate, simulatedDate) + 1)
+        );
   const periodElapsedPct = Math.round((elapsedDays / totalPeriodDays) * 100);
+
+  const handleCreateProject = (
+    workspace: ProjectWorkspace,
+    targetView: "dashboard" | "tracker"
+  ) => {
+    setStore((prev) => ({
+      projects: [workspace, ...prev.projects.filter((p) => !isWorkspacePlaceholder(p))],
+      activeProjectId: workspace.id,
+    }));
+    setActiveScope("ALL");
+    setPhaseFilter("ALL");
+    setTrackerMode("table");
+    setActiveView(targetView);
+    setNewProjectWizardOpen(false);
+    setMobileMenuOpen(false);
+    showToast(
+      `Project baru "${workspace.config.projectTitle}" siap dipantau.`
+    );
+  };
+
+  const handleSwitchProject = (projectId: string) => {
+    if (projectId === activeProjectId) return;
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return;
+    setStore((prev) => ({ ...prev, activeProjectId: projectId }));
+    setActiveScope("ALL");
+    setPhaseFilter("ALL");
+    setConfirmDeleteProjectId(null);
+    showToast(`Beralih ke project "${target.config.projectTitle}".`);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    if (projects.length <= 1) return;
+    const target = projects.find((p) => p.id === projectId);
+    setStore((prev) => {
+      const remaining = prev.projects.filter((p) => p.id !== projectId);
+      const nextActive =
+        prev.activeProjectId === projectId
+          ? remaining[0].id
+          : prev.activeProjectId;
+      return { projects: remaining, activeProjectId: nextActive };
+    });
+    void (async () => {
+      try {
+        const token = neonUser ? await getAccessToken() : null;
+        await fetch(`/api/neon/projects/${encodeURIComponent(projectId)}`, {
+          method: "DELETE",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+      } catch {
+        // Auto-sync will reconcile
+      }
+    })();
+    setConfirmDeleteProjectId(null);
+    setActiveScope("ALL");
+    setPhaseFilter("ALL");
+    if (target) {
+      showToast(`Project "${target.config.projectTitle}" dihapus dari Neon DB.`);
+    }
+  };
 
   const handleSaveProjectConfig = (next: ProjectConfig) => {
     setProjectConfig(next);
-    const clampedSim = clampDateToRange(
-      simulatedDate,
-      next.startDate,
-      next.endDate
-    );
-    if (clampedSim !== simulatedDate) {
-      setSimulatedDate(clampedSim);
-    }
     showToast("Konfigurasi proyek disimpan.");
-  };
-
-  const handleResetProjectConfig = () => {
-    setProjectConfig(DEFAULT_PROJECT_CONFIG);
-    const clampedSim = clampDateToRange(
-      simulatedDate,
-      DEFAULT_PROJECT_CONFIG.startDate,
-      DEFAULT_PROJECT_CONFIG.endDate
-    );
-    if (clampedSim !== simulatedDate) {
-      setSimulatedDate(clampedSim);
-    }
-    showToast("Konfigurasi proyek dikembalikan ke standar awal.");
   };
 
   const handleAddDepartment = (rawName: string): boolean => {
@@ -208,6 +645,24 @@ export default function App() {
     if (exists) return false;
     setDepartments((prev) => [...prev, cleanName]);
     showToast(`Departemen "${cleanName}" ditambahkan.`);
+    return true;
+  };
+
+  const handleRenameDepartment = (oldName: string, newName: string): boolean => {
+    const cleanNew = newName.trim();
+    if (!cleanNew || cleanNew === oldName) return false;
+    const exists = departments.some(
+      (d) => d.toLowerCase() === cleanNew.toLowerCase() && d !== oldName
+    );
+    if (exists) return false;
+    setDepartments((prev) => prev.map((d) => (d === oldName ? cleanNew : d)));
+    setTasks((prev) =>
+      prev.map((t) => (t.department === oldName ? { ...t, department: cleanNew } : t))
+    );
+    if (activeScope === oldName) {
+      setActiveScope(cleanNew);
+    }
+    showToast(`Departemen diubah dari "${oldName}" menjadi "${cleanNew}".`);
     return true;
   };
 
@@ -230,6 +685,8 @@ export default function App() {
       note: string;
       blockerNote: string;
       updatedBy: string;
+      startDate?: string;
+      deadline?: string;
     }
   ) => {
     const nowStamp = `${simulatedDate} ${new Date()
@@ -248,10 +705,16 @@ export default function App() {
           status: payload.status,
           note: payload.note,
         };
+        const nextStart = payload.startDate || t.startDate;
+        const nextDeadline = payload.deadline || t.deadline;
         return {
           ...t,
           progress: payload.progress,
           status: payload.status,
+          startDate: nextStart,
+          deadline: nextDeadline,
+          baselineStartDate: t.baselineStartDate || t.startDate,
+          baselineDeadline: t.baselineDeadline || t.deadline,
           lastUpdateNote: payload.note,
           blockerNote: payload.blockerNote || undefined,
           lastUpdatedBy: payload.updatedBy,
@@ -261,7 +724,139 @@ export default function App() {
       })
     );
     setUpdatingTask(null);
-    showToast(`Realisasi ${taskId} diperbarui (${payload.progress}%).`);
+    showToast(`Realisasi & jadwal ${taskId} diperbarui (${payload.progress}%).`);
+  };
+
+  const handleAddTaskComment = (
+    taskId: string,
+    comment: Omit<TaskComment, "id" | "createdAt">
+  ) => {
+    const entry: TaskComment = {
+      ...comment,
+      id: `cmt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, comments: [...(t.comments || []), entry] } : t
+      )
+    );
+    setUpdatingTask((curr) =>
+      curr && curr.id === taskId
+        ? { ...curr, comments: [...(curr.comments || []), entry] }
+        : curr
+    );
+    showToast(`Komentar ditambahkan oleh ${comment.authorName}.`);
+  };
+
+  const handleLockBaseline = () => {
+    const lockedAt = new Date().toISOString();
+    setTasks((prev) =>
+      prev.map((t) => ({
+        ...t,
+        baselineStartDate: t.startDate,
+        baselineDeadline: t.deadline,
+      }))
+    );
+    setProjectConfig({ ...projectConfig, baselineLockedAt: lockedAt });
+    showToast("Baseline jadwal berhasil dikunci untuk seluruh rencana kerja.");
+  };
+
+  const handleAddMember = (member: Omit<TeamMember, "id">) => {
+    const entry: TeamMember = {
+      ...member,
+      id: `mbr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    };
+    updateActiveProject((p) => ({
+      ...p,
+      teamMembers: [...(p.teamMembers || []), entry],
+    }));
+    showToast(`Personel "${member.name}" ditambahkan ke tim.`);
+  };
+
+  const handleUpdateMember = (updated: TeamMember) => {
+    const prevMember = (activeProject.teamMembers || []).find(
+      (m) => m.id === updated.id
+    );
+    const oldName = prevMember?.name;
+    const renamed = oldName && oldName !== updated.name;
+    updateActiveProject((p) => ({
+      ...p,
+      teamMembers: (p.teamMembers || []).map((m) =>
+        m.id === updated.id ? updated : m
+      ),
+      tasks: renamed
+        ? p.tasks.map((t) => ({
+            ...t,
+            pic: t.pic === oldName ? updated.name : t.pic,
+            assignees: t.assignees?.map((a) => (a === oldName ? updated.name : a)),
+          }))
+        : p.tasks,
+    }));
+    if (renamed && activeActorName === oldName) {
+      setActiveActorName(updated.name);
+    }
+    showToast(`Data personel "${updated.name}" diperbarui.`);
+  };
+
+  const handleDeleteMember = (id: string) => {
+    updateActiveProject((p) => ({
+      ...p,
+      teamMembers: (p.teamMembers || []).filter((m) => m.id !== id),
+    }));
+    showToast("Anggota tim dihapus.");
+  };
+
+  const handlePushNotification = (
+    notif: Omit<TeamNotification, "id" | "createdAt" | "read">
+  ) => {
+    const entry: TeamNotification = {
+      ...notif,
+      id: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+    updateActiveProject((p) => ({
+      ...p,
+      notifications: [entry, ...(p.notifications || [])].slice(0, 100),
+    }));
+    if (
+      notif.channels.includes("browser") &&
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      try {
+        new Notification(notif.title, {
+          body: `${notif.recipientName} (${notif.department}): ${notif.message.slice(0, 180)}`,
+        });
+      } catch {
+        // Ignore browser notification failure
+      }
+    }
+  };
+
+  const handleMarkNotifRead = (id: string) => {
+    updateActiveProject((p) => ({
+      ...p,
+      notifications: (p.notifications || []).map((n) =>
+        n.id === id ? { ...n, read: true } : n
+      ),
+    }));
+  };
+
+  const handleMarkAllNotifsRead = () => {
+    updateActiveProject((p) => ({
+      ...p,
+      notifications: (p.notifications || []).map((n) => ({ ...n, read: true })),
+    }));
+  };
+
+  const handleDeleteNotif = (id: string) => {
+    updateActiveProject((p) => ({
+      ...p,
+      notifications: (p.notifications || []).filter((n) => n.id !== id),
+    }));
   };
 
   const handleQuickProgressChange = (taskId: string, newProgress: number) => {
@@ -313,130 +908,124 @@ export default function App() {
       );
       showToast(`Rencana kerja ${existingId} diperbarui.`);
     } else {
-      const prefix = generateDeptPrefix(data.department);
-      const deptCount =
-        tasks.filter((t) => t.department === data.department).length + 1;
-      let newId = `${prefix}-${String(deptCount).padStart(2, "0")}`;
-      if (tasks.some((t) => t.id === newId)) {
-        newId = `${prefix}-${String(tasks.length + 1).padStart(2, "0")}`;
-      }
+      const newId = generateUniqueTaskId(data.department, tasks);
       const newTask: ActionTask = {
         ...data,
         id: newId,
-        lastUpdatedBy: data.pic,
+        baselineStartDate: data.baselineStartDate || data.startDate,
+        baselineDeadline: data.baselineDeadline || data.deadline,
+        comments: [],
+        lastUpdatedBy: activeActorName !== "Manajemen / PMO" ? activeActorName : data.pic,
         lastUpdatedAt: nowStamp,
         logs: [],
       };
       setTasks((prev) => [newTask, ...prev]);
-      showToast(`Rencana kerja baru ditambahkan (${data.department}).`);
+      showToast(`Rencana kerja baru ditambahkan (${newId}).`);
     }
     setTaskFormOpen(false);
     setEditingTask(null);
   };
 
   const handleDeleteTask = (taskId: string) => {
+    const deletedTask = tasks.find((t) => t.id === taskId);
+    const deletedIndex = tasks.findIndex((t) => t.id === taskId);
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    showToast(`Rencana kerja ${taskId} dihapus.`);
+    if (deletedTask) {
+      showToast(`Rencana kerja ${taskId} dihapus.`, "success", () => {
+        setTasks((prev) => {
+          if (prev.some((t) => t.id === deletedTask.id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(deletedIndex, next.length), 0, deletedTask);
+          return next;
+        });
+        setToast(null);
+      });
+    } else {
+      showToast(`Rencana kerja ${taskId} dihapus.`);
+    }
   };
 
-  const handleExportCSV = () => {
-    const csv = exportTasksToCSV(tasks);
-    downloadFile(
-      csv,
-      `${projectConfig.projectCode}-ActionPlan-${simulatedDate}.csv`,
-      "text/csv;charset=utf-8;"
-    );
-    showToast("Berkas CSV diunduh.");
+  const handleExportPdf = async () => {
+    try {
+      const { generateProjectPdfReport } = await import("./utils/generateProjectPdf");
+      const fileName = await generateProjectPdfReport({
+        config: projectConfig,
+        departments,
+        tasks,
+        simulatedDate,
+      });
+      showToast(`Laporan PDF "${fileName}" berhasil diunduh.`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal membuat laporan PDF.",
+        "error"
+      );
+    }
   };
 
-  const handleExportJSON = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      simulatedDate,
-      projectConfig,
-      departments,
-      tasks,
-    };
-    downloadFile(
-      JSON.stringify(payload, null, 2),
-      `${projectConfig.projectCode}-Backup-${simulatedDate}.json`,
-      "application/json"
-    );
-    showToast("Cadangan JSON diunduh.");
+  const handleExportExcel = async () => {
+    try {
+      const { exportTasksToExcel } = await import("./utils/excelTasks");
+      const fileName = await exportTasksToExcel(
+        tasks,
+        projectConfig.projectTitle,
+        projectConfig.projectCode
+      );
+      showToast(`File Excel "${fileName}" berhasil diunduh.`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Gagal mengekspor Excel.",
+        "error"
+      );
+    }
   };
 
-  const handleImportJSON = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        const rawImported: ActionTask[] = Array.isArray(parsed)
-          ? parsed
-          : Array.isArray(parsed.tasks)
-          ? parsed.tasks
-          : [];
-        if (rawImported.length === 0 || !rawImported[0].title) {
-          throw new Error("Format berkas JSON tidak valid.");
-        }
-        const importedTasks: ActionTask[] = rawImported.map((t) => ({
-          ...t,
-          phase: PMBOK_PHASES.includes(t.phase) ? t.phase : "Eksekusi",
-          logs: Array.isArray(t.logs) ? t.logs : [],
-        }));
-        const importedDepts = Array.isArray(parsed.departments)
-          ? parsed.departments
-          : Array.from(
-              new Set([
-                ...departments,
-                ...importedTasks.map((t) => t.department),
-              ])
-            );
-        if (parsed.projectConfig && typeof parsed.projectConfig === "object") {
-          setProjectConfig({ ...DEFAULT_PROJECT_CONFIG, ...parsed.projectConfig });
-        }
-        setDepartments(importedDepts);
-        setTasks(importedTasks);
-        setPhaseFilter("ALL");
-        if (parsed.simulatedDate && typeof parsed.simulatedDate === "string") {
-          setSimulatedDate(parsed.simulatedDate);
-        }
-        setDataModalOpen(false);
-        showToast(`${importedTasks.length} rencana kerja berhasil diimpor.`);
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : "Gagal membaca berkas JSON.",
-          "error"
-        );
-      }
-    };
-    reader.readAsText(file);
     e.target.value = "";
-  };
-
-  const handleResetSeed = () => {
-    TaskRepository.resetAll(SEED_TASKS, DEFAULT_DEPARTMENTS);
-    setProjectConfig(DEFAULT_PROJECT_CONFIG);
-    setDepartments(DEFAULT_DEPARTMENTS);
-    setTasks(SEED_TASKS);
-    setSimulatedDate(DEFAULT_SIMULATED_DATE);
-    setActiveScope("ALL");
-    setPhaseFilter("ALL");
-    setDataModalOpen(false);
-    showToast("Data simulasi dimuat ulang.");
+    if (!file) return;
+    try {
+      const { importTasksFromExcel } = await import("./utils/excelTasks");
+      const { tasks: importedTasks, departments: importedDepts } =
+        await importTasksFromExcel(file);
+      const mergedDepts = Array.from(new Set([...departments, ...importedDepts]));
+      setDepartments(mergedDepts);
+      setTasks(importedTasks);
+      setDataModalOpen(false);
+      showToast(`Berhasil mengimpor ${importedTasks.length} rencana kerja dari Excel.`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Format file Excel tidak valid.",
+        "error"
+      );
+    }
   };
 
   const handleClearAllTasks = (resetDepartments: boolean) => {
-    TaskRepository.clearAllTasks(resetDepartments, DEFAULT_DEPARTMENTS);
-    setTasks([]);
-    if (resetDepartments) {
-      setDepartments(DEFAULT_DEPARTMENTS);
-    }
+    ProjectStore.clearAll();
+    const cleanDepts = resetDepartments ? [...DEFAULT_DEPARTMENTS] : [...departments];
+    const freshProject = makeEmptyWorkspace(cleanDepts);
+    skipNextAutoSaveRef.current = true;
+    setStore({
+      projects: [freshProject],
+      activeProjectId: freshProject.id,
+    });
+    void (async () => {
+      try {
+        const token = neonUser ? await getAccessToken() : null;
+        const res = await fetch("/api/neon/projects", {
+          method: "DELETE",
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (res.ok) setDbSyncState("synced");
+      } catch {
+        setDbSyncState("error");
+      }
+    })();
     setActiveScope("ALL");
     setPhaseFilter("ALL");
     setDataModalOpen(false);
-    showToast("Seluruh data rencana kerja telah dikosongkan.");
+    showToast("Seluruh data proyek telah dihapus bersih dari Neon DB.");
   };
 
   const navItems: Array<{
@@ -470,51 +1059,150 @@ export default function App() {
       ? "Konfigurasi Proyek"
       : "Panduan Sistem";
 
+  const isPlaceholderProject =
+    projects.length === 1 &&
+    tasks.length === 0 &&
+    projectConfig.projectTitle === DEFAULT_PROJECT_CONFIG.projectTitle &&
+    projectConfig.projectCode === DEFAULT_PROJECT_CONFIG.projectCode &&
+    projectConfig.projectLead === DEFAULT_PROJECT_CONFIG.projectLead;
+
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200">
-      <div className="px-5 py-5 border-b border-slate-200 flex items-center justify-between gap-2">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 truncate">
-          {projectConfig.projectTitle}
-        </span>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1 text-slate-500 hover:text-slate-900 shrink-0"
-          aria-label="Tutup menu"
-        >
-          <X className="w-5 h-5" />
-        </button>
+      <div className="px-4 py-4 border-b border-slate-200 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-display text-base font-bold tracking-tight text-slate-900 truncate">
+            LaunchTrack
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden p-1 text-slate-500 hover:text-slate-900 shrink-0"
+            aria-label="Tutup menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Project Switcher */}
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setNewProjectWizardOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>Mulai Project Baru</span>
+          </button>
+
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              <span>Project Aktif</span>
+              {projects.length > 1 && confirmDeleteProjectId !== activeProjectId && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteProjectId(activeProjectId)}
+                  className="text-slate-400 hover:text-red-600 inline-flex items-center gap-0.5 normal-case font-medium"
+                  title="Hapus project aktif"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Hapus</span>
+                </button>
+              )}
+            </div>
+            <select
+              value={activeProjectId}
+              disabled={isPlaceholderProject}
+              onChange={(e) => handleSwitchProject(e.target.value)}
+              aria-label="Pilih Project Aktif"
+              className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 cursor-pointer disabled:text-slate-400 disabled:cursor-default"
+            >
+              {isPlaceholderProject ? (
+                <option value={activeProjectId}>Belum ada project</option>
+              ) : (
+                projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.config.projectTitle} ({p.tasks.length})
+                  </option>
+                ))
+              )}
+            </select>
+
+            {confirmDeleteProjectId === activeProjectId && projects.length > 1 && (
+              <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-red-50 border border-red-200 rounded-lg text-[11px]">
+                <span className="text-red-800 font-medium truncate">
+                  Hapus project ini?
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProject(activeProjectId)}
+                    className="px-2 py-0.5 bg-red-600 text-white rounded font-semibold hover:bg-red-700"
+                  >
+                    Ya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteProjectId(null)}
+                    className="px-1.5 py-0.5 text-slate-600 hover:text-slate-900"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-0.5 text-center text-[11px] font-medium text-slate-500 whitespace-nowrap">
+              {isPlaceholderProject ? "0 Project tersimpan" : `${projects.length} Project tersimpan`}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Go-Live Countdown & Project Calendar Progress */}
       <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-        <div className="text-xs font-medium text-slate-500 truncate">
-          Target Go-Live: {formatDateIndo(projectConfig.goLiveDate, true)}
-        </div>
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-            {daysToGoLive}
-          </span>
-          <span className="text-xs font-medium text-slate-600">
-            hari tersisa
-          </span>
-        </div>
-        <div className="mt-1 text-[11px] font-mono text-slate-500 tabular-nums">
-          {remainingWorkdays} hari kerja · PIC: {projectConfig.projectLead}
-        </div>
-        <div className="mt-2.5 w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-          <div
-            style={{ width: `${periodElapsedPct}%` }}
-            className="h-full bg-blue-600 transition-all duration-300"
-          />
-        </div>
-        <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono text-slate-500 tabular-nums">
-          <span>{formatDateIndo(projectConfig.startDate)}</span>
-          <span>
-            Hari {elapsedDays}/{totalPeriodDays}
-          </span>
-          <span>{formatDateIndo(projectConfig.endDate)}</span>
-        </div>
+        {isPlaceholderProject ? (
+          <div className="space-y-1 text-center py-1">
+            <div className="text-xs font-semibold text-slate-600">
+              Belum ada jadwal aktif
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Klik <strong className="text-slate-600">Mulai Project Baru</strong> untuk mengatur jadwal &amp; target Go-Live.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="text-xs font-medium text-slate-500 truncate">
+              Target Go-Live: {formatDateIndo(projectConfig.goLiveDate, true)}
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                {daysToGoLive}
+              </span>
+              <span className="text-xs font-medium text-slate-600">
+                hari tersisa
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] font-mono text-slate-500 tabular-nums">
+              {remainingWorkdays} hari kerja · PIC: {projectConfig.projectLead}
+            </div>
+            <div className="mt-2.5 w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                style={{ width: `${periodElapsedPct}%` }}
+                className="h-full bg-blue-600 transition-all duration-300"
+              />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono text-slate-500 tabular-nums">
+              <span>{formatDateIndo(projectConfig.startDate)}</span>
+              <span>
+                Hari {elapsedDays}/{totalPeriodDays}
+              </span>
+              <span>{formatDateIndo(projectConfig.endDate)}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Navigation */}
@@ -562,6 +1250,23 @@ export default function App() {
         <button
           type="button"
           onClick={() => {
+            setTeamModalOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span>Kelola Tim &amp; PIC</span>
+          </span>
+          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+            {teamMembers.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             setDeptModalOpen(true);
             setMobileMenuOpen(false);
           }}
@@ -578,11 +1283,70 @@ export default function App() {
 
         <button
           type="button"
-          onClick={handleExportCSV}
+          onClick={() => void handleExportPdf()}
+          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50/70 border border-rose-200 rounded-lg hover:bg-rose-50 transition-colors whitespace-nowrap cursor-pointer"
+        >
+          <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+          <span>Laporan PDF</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleExportExcel()}
           className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
         >
           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <span>Unduh CSV</span>
+          <span>Ekspor Excel</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setNeonModalOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap ${
+            neonUser
+              ? "text-emerald-800 bg-emerald-50/70 border-emerald-200 hover:bg-emerald-50"
+              : "text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Cloud
+              className={`w-3.5 h-3.5 shrink-0 ${
+                dbSyncState === "error"
+                  ? "text-red-500"
+                  : dbSyncState === "synced"
+                  ? "text-emerald-600"
+                  : "text-amber-500"
+              }`}
+            />
+            <span className="truncate">
+              {neonUser
+                ? neonUser.name || neonUser.email
+                : dbSyncState === "loading"
+                ? "Neon DB · Memuat..."
+                : dbSyncState === "saving"
+                ? "Neon DB · Menyimpan..."
+                : dbSyncState === "error"
+                ? "Neon DB · Offline"
+                : "Neon DB · Tersinkron"}
+            </span>
+          </span>
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              dbSyncState === "error"
+                ? "bg-red-500"
+                : dbSyncState === "synced"
+                ? "bg-emerald-500"
+                : "bg-amber-400 animate-pulse"
+            }`}
+            title={
+              neonUser
+                ? `Realtime: ${realtimeStatus} | DB: ${dbSyncState}`
+                : `Status Neon Postgres: ${dbSyncState}`
+            }
+          />
         </button>
 
         <button
@@ -600,8 +1364,8 @@ export default function App() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/json,.json"
-          onChange={handleImportJSON}
+          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={(e) => void handleImportExcel(e)}
           className="hidden"
         />
       </div>
@@ -640,9 +1404,13 @@ export default function App() {
               </button>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <span>{projectConfig.programPeriodLabel}</span>
+                  <span className="truncate font-semibold text-slate-700">
+                    {isPlaceholderProject
+                      ? "Belum ada project aktif"
+                      : projectConfig.projectTitle}
+                  </span>
                   <span aria-hidden="true">/</span>
-                  <span className="truncate font-medium text-slate-700">
+                  <span className="truncate">
                     {activeScope === "ALL" ? "Semua Departemen" : activeScope}
                   </span>
                 </div>
@@ -653,26 +1421,6 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
-                <Calendar
-                  className="w-3.5 h-3.5 text-blue-600 shrink-0"
-                  aria-hidden="true"
-                />
-                <input
-                  id="sim-date-picker"
-                  type="date"
-                  min={projectConfig.startDate}
-                  max={projectConfig.endDate}
-                  value={simulatedDate}
-                  aria-label="Tanggal Acuan Simulasi"
-                  title="Tanggal Acuan Simulasi"
-                  onChange={(e) => {
-                    if (e.target.value) setSimulatedDate(e.target.value);
-                  }}
-                  className="text-xs font-mono font-semibold text-slate-900 bg-transparent focus:outline-none cursor-pointer"
-                />
-              </div>
-
               <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
                 <UserCheck
                   className="w-3.5 h-3.5 text-blue-600 shrink-0"
@@ -693,6 +1441,68 @@ export default function App() {
                   ))}
                 </select>
               </div>
+
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <UserCheck
+                  className="w-3.5 h-3.5 text-blue-600 shrink-0"
+                  aria-hidden="true"
+                />
+                <select
+                  id="active-actor-select"
+                  value={activeActorName}
+                  aria-label="Personel Aktif"
+                  title="Pilih personel yang sedang memperbarui atau berkomentar"
+                  onChange={(e) => setActiveActorName(e.target.value)}
+                  className="text-xs font-semibold text-slate-900 bg-transparent focus:outline-none cursor-pointer max-w-[140px] truncate"
+                >
+                  <option value="Manajemen / PMO">Manajemen / PMO</option>
+                  {teamMembers.map((m) => (
+                    <option key={m.id} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setNotifDrawerOpen(true)}
+                title="Notifikasi & Push Reminder Tim"
+                aria-label="Notifikasi Tim"
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold font-mono flex items-center justify-center">
+                    {unreadNotifCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAiProviderModalOpen(true)}
+                title={
+                  aiConfigStatus?.configured
+                    ? `AI Aktif: ${aiConfigStatus.providerLabel} (${aiConfigStatus.model})`
+                    : "Atur Provider, Base URL, API Key & Model AI"
+                }
+                aria-label="Pengaturan AI Provider"
+                className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  aiConfigStatus?.configured
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                    : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                }`}
+              >
+                {aiConfigStatus?.configured ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <KeyRound className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden md:inline">
+                  {aiConfigStatus?.configured ? "AI Aktif" : "AI Key"}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -728,6 +1538,7 @@ export default function App() {
           {activeView === "dashboard" && (
             <ExecutiveDashboard
               metrics={metrics}
+              tasks={tasks}
               activeScope={activeScope}
               simulatedDate={simulatedDate}
               projectConfig={projectConfig}
@@ -763,6 +1574,7 @@ export default function App() {
                 onOpenUpdateModal={(task) => setUpdatingTask(task)}
                 onQuickProgressChange={handleQuickProgressChange}
                 onDeleteTask={handleDeleteTask}
+                onLockBaseline={handleLockBaseline}
                 onSwitchToTimeline={() => setTrackerMode("gantt")}
               />
             ) : (
@@ -787,6 +1599,10 @@ export default function App() {
               activeScope={activeScope}
               simulatedDate={simulatedDate}
               projectConfig={projectConfig}
+              teamMembers={teamMembers}
+              aiConfigStatus={aiConfigStatus}
+              onOpenAiProviderModal={() => setAiProviderModalOpen(true)}
+              onPushNotification={handlePushNotification}
               onOpenUpdateModal={(task) => setUpdatingTask(task)}
             />
           )}
@@ -797,7 +1613,6 @@ export default function App() {
               departmentsCount={departments.length}
               tasksCount={tasks.length}
               onSaveConfig={handleSaveProjectConfig}
-              onResetConfig={handleResetProjectConfig}
               onOpenDeptManager={() => setDeptModalOpen(true)}
               onOpenDataModal={() => setDataModalOpen(true)}
             />
@@ -805,6 +1620,7 @@ export default function App() {
 
           {activeView === "guide" && (
             <UserGuide
+              onOpenNewProject={() => setNewProjectWizardOpen(true)}
               onOpenAddTask={() => {
                 setEditingTask(null);
                 setTaskFormOpen(true);
@@ -832,12 +1648,26 @@ export default function App() {
             }`}
           />
           <span>{toast.message}</span>
+          {toast.undoAction && (
+            <button
+              type="button"
+              onClick={toast.undoAction}
+              className="ml-2 px-2 py-0.5 text-[11px] font-semibold rounded bg-white/15 hover:bg-white/25 text-white transition-colors"
+            >
+              Urungkan
+            </button>
+          )}
         </div>
       )}
 
       <UpdateProgressModal
         task={updatingTask}
         simulatedDate={simulatedDate}
+        currentActorName={activeActorName}
+        currentActorRole={activeActorRole}
+        teamMembers={teamMembers}
+        workdaysMode={projectConfig.workdays}
+        onAddComment={handleAddTaskComment}
         onClose={() => setUpdatingTask(null)}
         onSave={handleSaveProgress}
       />
@@ -846,6 +1676,7 @@ export default function App() {
         isOpen={taskFormOpen}
         editingTask={editingTask}
         departments={departments}
+        teamMembers={teamMembers}
         defaultDepartment={
           activeScope === "ALL" ? departments[0] || "Operation" : activeScope
         }
@@ -864,6 +1695,7 @@ export default function App() {
         tasks={tasks}
         onClose={() => setDeptModalOpen(false)}
         onAddDepartment={handleAddDepartment}
+        onRenameDepartment={handleRenameDepartment}
         onRemoveDepartment={handleRemoveDepartment}
       />
 
@@ -871,11 +1703,52 @@ export default function App() {
         isOpen={dataModalOpen}
         totalTasks={tasks.length}
         onClose={() => setDataModalOpen(false)}
-        onExportCSV={handleExportCSV}
-        onExportJSON={handleExportJSON}
+        onExportExcel={() => void handleExportExcel()}
         onImportClick={() => fileInputRef.current?.click()}
         onClearAll={handleClearAllTasks}
-        onRestoreSeed={handleResetSeed}
+      />
+
+      <NewProjectWizard
+        isOpen={newProjectWizardOpen}
+        existingProjects={projects}
+        onClose={() => setNewProjectWizardOpen(false)}
+        onCreateProject={handleCreateProject}
+      />
+
+      <NeonAuthModal
+        isOpen={neonModalOpen}
+        onClose={() => setNeonModalOpen(false)}
+        user={neonUser}
+        realtimeStatus={realtimeStatus}
+        isSyncing={neonSyncing}
+        onAuthChanged={() => setAuthRefreshKey((k) => k + 1)}
+        onSyncNow={() => void handleSyncToNeon()}
+      />
+
+      <AiProviderModal
+        isOpen={aiProviderModalOpen}
+        onClose={() => setAiProviderModalOpen(false)}
+        onStatusChange={(next) => setAiConfigStatus(next)}
+      />
+
+      <TeamResourceModal
+        isOpen={teamModalOpen}
+        members={teamMembers}
+        departments={departments}
+        tasks={tasks}
+        onClose={() => setTeamModalOpen(false)}
+        onAddMember={handleAddMember}
+        onUpdateMember={handleUpdateMember}
+        onDeleteMember={handleDeleteMember}
+      />
+
+      <NotificationDrawer
+        isOpen={notifDrawerOpen}
+        notifications={notifications}
+        onClose={() => setNotifDrawerOpen(false)}
+        onMarkRead={handleMarkNotifRead}
+        onMarkAllRead={handleMarkAllNotifsRead}
+        onDelete={handleDeleteNotif}
       />
     </div>
   );

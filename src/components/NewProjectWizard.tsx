@@ -1,0 +1,1420 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  FolderPlus,
+  Layers,
+  ListTodo,
+  Plus,
+  Rocket,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  ActionTask,
+  DEFAULT_DEPARTMENTS,
+  DEFAULT_PROJECT_CONFIG,
+  PMBOK_PHASES,
+  PRIORITY_OPTIONS,
+  PmbokPhase,
+  ProjectConfig,
+  ProjectWorkspace,
+  TaskPriority,
+  WORKDAYS_LABELS,
+  WorkdaysMode,
+  getTodayIsoDate,
+} from "../types/actionPlan";
+import {
+  addDaysToDate,
+  addMonthsToDate,
+  countWorkdays,
+  diffDays,
+  formatDateIndo,
+  generateProjectCode,
+  generateUniqueTaskId,
+} from "../utils/trackerAnalytics";
+import {
+  addWorkdaysSkippingHolidays,
+  countWorkdaysExcludingHolidays,
+  getHolidaysInRange,
+} from "../utils/idHolidays";
+
+type TemplateChoice = "blank" | "pmbok-basic" | "product-launch";
+
+interface DraftActivity {
+  tempId: string;
+  title: string;
+  description: string;
+  department: string;
+  phase: PmbokPhase;
+  pic: string;
+  startDate: string;
+  deadline: string;
+  priority: TaskPriority;
+}
+
+interface NewProjectWizardProps {
+  isOpen: boolean;
+  existingProjects: ProjectWorkspace[];
+  onClose: () => void;
+  onCreateProject: (
+    workspace: ProjectWorkspace,
+    targetView: "dashboard" | "tracker"
+  ) => void;
+}
+
+const DURATION_PRESETS = [
+  { label: "3 Bulan", months: 3 },
+  { label: "6 Bulan", months: 6 },
+  { label: "1 Tahun", months: 12 },
+  { label: "2 Tahun", months: 24 },
+  { label: "3 Tahun", months: 36 },
+];
+
+function buildTemplateActivities(
+  template: TemplateChoice,
+  startDate: string,
+  endDate: string,
+  departments: string[],
+  defaultPic: string
+): DraftActivity[] {
+  if (template === "blank") return [];
+
+  const totalDays = Math.max(5, diffDays(startDate, endDate));
+  const atPct = (pct: number) =>
+    addDaysToDate(startDate, Math.min(totalDays, Math.max(0, Math.round(totalDays * pct))));
+  const pickDept = (idx: number) =>
+    departments[idx % Math.max(1, departments.length)] || "Operation";
+  const pic = defaultPic.trim() || "PIC Departemen";
+
+  if (template === "pmbok-basic") {
+    return [
+      {
+        tempId: "tpl-1",
+        title: "Penyusunan Project Charter & Penetapan Tim",
+        description: "Mandat awal proyek, ruang lingkup, sasaran utama, dan struktur organisasi tim.",
+        department: pickDept(0),
+        phase: "Inisiasi",
+        pic,
+        startDate: atPct(0),
+        deadline: atPct(0.15),
+        priority: "Kritis",
+      },
+      {
+        tempId: "tpl-2",
+        title: "Penyusunan Jadwal, Anggaran & Rencana Kerja",
+        description: "Timeline detail, alokasi sumber daya, serta identifikasi risiko awal.",
+        department: pickDept(0),
+        phase: "Perencanaan",
+        pic,
+        startDate: atPct(0.12),
+        deadline: atPct(0.3),
+        priority: "Kritis",
+      },
+      {
+        tempId: "tpl-3",
+        title: "Pelaksanaan Aktivitas Inti Lintas Departemen",
+        description: "Eksekusi deliverables utama sesuai target kerja yang disetujui.",
+        department: pickDept(1),
+        phase: "Eksekusi",
+        pic,
+        startDate: atPct(0.28),
+        deadline: atPct(0.75),
+        priority: "Tinggi",
+      },
+      {
+        tempId: "tpl-4",
+        title: "Evaluasi Kualitas, Uji Coba & Audit Progres",
+        description: "Pengujian hasil kerja, kontrol deviasi jadwal, dan perbaikan kendala.",
+        department: pickDept(2),
+        phase: "Pemantauan & Pengendalian",
+        pic,
+        startDate: atPct(0.65),
+        deadline: atPct(0.9),
+        priority: "Tinggi",
+      },
+      {
+        tempId: "tpl-5",
+        title: "Serah Terima Hasil & Penutupan Proyek",
+        description: "Persetujuan akhir sponsor, dokumentasi lessons learned, dan kesiapan Go-Live.",
+        department: pickDept(0),
+        phase: "Penutupan",
+        pic,
+        startDate: atPct(0.88),
+        deadline: endDate,
+        priority: "Kritis",
+      },
+    ];
+  }
+
+  // product-launch template
+  return [
+    {
+      tempId: "pl-1",
+      title: "Kick-off Proyek & Penetapan KPI Peluncuran",
+      description: "Penyelarasan tujuan bisnis, target Go-Live, dan peran tiap departemen.",
+      department: pickDept(0),
+      phase: "Inisiasi",
+      pic,
+      startDate: atPct(0),
+      deadline: atPct(0.12),
+      priority: "Kritis",
+    },
+    {
+      tempId: "pl-2",
+      title: "Finalisasi SOP, Alur Layanan & Standar Kualitas",
+      description: "Penyusunan dokumen prosedur operasional dan SLA antar unit.",
+      department: pickDept(0),
+      phase: "Perencanaan",
+      pic,
+      startDate: atPct(0.1),
+      deadline: atPct(0.28),
+      priority: "Tinggi",
+    },
+    {
+      tempId: "pl-3",
+      title: "Pengadaan Vendor, Perangkat & Stok Awal",
+      description: "Negosiasi mitra, pemesanan perangkat, serta penerimaan inventaris awal.",
+      department: pickDept(1),
+      phase: "Eksekusi",
+      pic,
+      startDate: atPct(0.2),
+      deadline: atPct(0.6),
+      priority: "Kritis",
+    },
+    {
+      tempId: "pl-4",
+      title: "Kesiapan Sistem, Integrasi & Infrastruktur",
+      description: "Pengembangan teknis, integrasi data, dan konfigurasi keamanan sistem.",
+      department: pickDept(4),
+      phase: "Eksekusi",
+      pic,
+      startDate: atPct(0.22),
+      deadline: atPct(0.65),
+      priority: "Kritis",
+    },
+    {
+      tempId: "pl-5",
+      title: "Rekrutmen & Pelatihan Tim Operasional",
+      description: "Pemenuhan personel serta pembekalan keterampilan menjelang peluncuran.",
+      department: pickDept(3),
+      phase: "Eksekusi",
+      pic,
+      startDate: atPct(0.25),
+      deadline: atPct(0.7),
+      priority: "Tinggi",
+    },
+    {
+      tempId: "pl-6",
+      title: "Uji Coba End-to-End (UAT & Dry Run)",
+      description: "Simulasi penuh proses bisnis bersama seluruh departemen terkait.",
+      department: pickDept(4),
+      phase: "Pemantauan & Pengendalian",
+      pic,
+      startDate: atPct(0.65),
+      deadline: atPct(0.85),
+      priority: "Kritis",
+    },
+    {
+      tempId: "pl-7",
+      title: "Kampanye Teaser & Kesiapan Pemasaran",
+      description: "Aktivasi materi promosi, komunikasi pelanggan, dan halaman pendaftaran.",
+      department: pickDept(5),
+      phase: "Eksekusi",
+      pic,
+      startDate: atPct(0.55),
+      deadline: atPct(0.88),
+      priority: "Tinggi",
+    },
+    {
+      tempId: "pl-8",
+      title: "Checklist Kesiapan Akhir & Serah Terima Go-Live",
+      description: "Tinjauan akhir Go/No-Go bersama sponsor dan aktivasi operasional.",
+      department: pickDept(0),
+      phase: "Penutupan",
+      pic,
+      startDate: atPct(0.85),
+      deadline: endDate,
+      priority: "Kritis",
+    },
+  ];
+}
+
+export function NewProjectWizard({
+  isOpen,
+  existingProjects,
+  onClose,
+  onCreateProject,
+}: NewProjectWizardProps) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  // Step 1: Project Config & Departments
+  const [config, setConfig] = useState<ProjectConfig>(() => ({
+    ...DEFAULT_PROJECT_CONFIG,
+    projectTitle: "",
+    projectCode: generateProjectCode(existingProjects),
+    programPeriodLabel: "Tahun 2027",
+    projectDescription: "",
+    projectLead: "",
+    projectLeadContact: "",
+    sponsorName: "Komite Eksekutif",
+  }));
+  const [departments, setDepartments] = useState<string[]>([...DEFAULT_DEPARTMENTS]);
+  const [newDeptName, setNewDeptName] = useState("");
+  const [templateChoice, setTemplateChoice] = useState<TemplateChoice>("pmbok-basic");
+
+  // Step 2: Activity Plan Drafts
+  const [draftActivities, setDraftActivities] = useState<DraftActivity[]>([]);
+  const [actTitle, setActTitle] = useState("");
+  const [actDesc, setActDesc] = useState("");
+  const [actDept, setActDept] = useState(DEFAULT_DEPARTMENTS[0]);
+  const [actPhase, setActPhase] = useState<PmbokPhase>("Inisiasi");
+  const [actPic, setActPic] = useState("");
+  const [actStart, setActStart] = useState(DEFAULT_PROJECT_CONFIG.startDate);
+  const [actDurationDays, setActDurationDays] = useState<number>(10);
+  const [actDeadline, setActDeadline] = useState(
+    addWorkdaysSkippingHolidays(
+      DEFAULT_PROJECT_CONFIG.startDate,
+      10,
+      DEFAULT_PROJECT_CONFIG.workdays
+    )
+  );
+  const [actPriority, setActPriority] = useState<TaskPriority>("Tinggi");
+
+  useEffect(() => {
+    if (isOpen) {
+      const today = getTodayIsoDate();
+      const defaultEnd = addDaysToDate(addMonthsToDate(today, 3), -1);
+      const defaultGoLive = addDaysToDate(defaultEnd, 1);
+      const year = today.slice(0, 4);
+      setStep(1);
+      setErrorMsg("");
+      setConfig({
+        ...DEFAULT_PROJECT_CONFIG,
+        projectTitle: "",
+        projectCode: generateProjectCode(existingProjects, Number(year)),
+        programPeriodLabel: `Kuartal ${year}`,
+        projectDescription: "",
+        projectLead: "",
+        projectLeadContact: "",
+        sponsorName: "",
+        startDate: today,
+        endDate: defaultEnd,
+        goLiveDate: defaultGoLive,
+      });
+      setDepartments([...DEFAULT_DEPARTMENTS]);
+      setNewDeptName("");
+      setTemplateChoice("pmbok-basic");
+      setDraftActivities([]);
+      setActTitle("");
+      setActDesc("");
+      setActDept(DEFAULT_DEPARTMENTS[0]);
+      setActPhase("Inisiasi");
+      setActPic("");
+      setActStart(today);
+      setActDurationDays(10);
+      setActDeadline(
+        addWorkdaysSkippingHolidays(today, 10, DEFAULT_PROJECT_CONFIG.workdays)
+      );
+      setActPriority("Tinggi");
+    }
+  }, [isOpen, existingProjects]);
+
+  const totalCalendarDays = useMemo(() => {
+    if (!config.startDate || !config.endDate || config.startDate > config.endDate) {
+      return 0;
+    }
+    return diffDays(config.startDate, config.endDate) + 1;
+  }, [config.startDate, config.endDate]);
+
+  const totalWorkdays = useMemo(() => {
+    if (!config.startDate || !config.endDate || config.startDate > config.endDate) {
+      return 0;
+    }
+    return countWorkdays(config.startDate, config.endDate, config.workdays);
+  }, [config.startDate, config.endDate, config.workdays]);
+
+  const phaseBreakdown = useMemo(
+    () =>
+      PMBOK_PHASES.map((phase) => ({
+        phase,
+        count: draftActivities.filter((a) => a.phase === phase).length,
+      })),
+    [draftActivities]
+  );
+
+  const skippedHolidays = useMemo(
+    () => getHolidaysInRange(actStart, actDeadline, config.workdays),
+    [actStart, actDeadline, config.workdays]
+  );
+
+  if (!isOpen) return null;
+
+  const applyDurationPreset = (months: number) => {
+    const start = config.startDate || new Date().toISOString().slice(0, 10);
+    const end = addDaysToDate(addMonthsToDate(start, months), -1);
+    const goLive = addDaysToDate(end, 1);
+    const startYear = start.slice(0, 4);
+    const endYear = end.slice(0, 4);
+    const label =
+      months === 3
+        ? `Kuartal ${startYear}`
+        : months === 6
+        ? `Semester ${startYear}`
+        : months === 12
+        ? `Tahun ${startYear}`
+        : `Periode ${startYear}–${endYear}`;
+    setConfig((prev) => ({
+      ...prev,
+      endDate: end,
+      goLiveDate: goLive,
+      programPeriodLabel: label,
+    }));
+    setErrorMsg("");
+  };
+
+  const handleAddDepartment = () => {
+    const clean = newDeptName.trim();
+    if (!clean) return;
+    if (departments.some((d) => d.toLowerCase() === clean.toLowerCase())) {
+      setErrorMsg(`Divisi "${clean}" sudah ada.`);
+      return;
+    }
+    setDepartments((prev) => [...prev, clean]);
+    setNewDeptName("");
+    setErrorMsg("");
+  };
+
+  const handleRemoveDepartment = (dept: string) => {
+    if (departments.length <= 1) return;
+    setDepartments((prev) => prev.filter((d) => d !== dept));
+    if (actDept === dept) {
+      const next = departments.find((d) => d !== dept) || "Operation";
+      setActDept(next);
+    }
+  };
+
+  const validateStep1AndContinue = () => {
+    if (!config.projectTitle.trim()) {
+      setErrorMsg("Judul proyek baru wajib diisi.");
+      return;
+    }
+    if (!config.projectLead.trim()) {
+      setErrorMsg("Project Manager / PIC Utama wajib diisi.");
+      return;
+    }
+    if (!config.startDate || !config.endDate || !config.goLiveDate) {
+      setErrorMsg("Seluruh tanggal kalender proyek wajib diisi.");
+      return;
+    }
+    if (config.startDate > config.endDate) {
+      setErrorMsg("Tanggal mulai tidak boleh melebihi batas akhir pelaksanaan.");
+      return;
+    }
+    if (config.endDate > config.goLiveDate) {
+      setErrorMsg("Batas akhir pelaksanaan tidak boleh melebihi target Go-Live.");
+      return;
+    }
+
+    setErrorMsg("");
+    if (draftActivities.length === 0 && templateChoice !== "blank") {
+      setDraftActivities(
+        buildTemplateActivities(
+          templateChoice,
+          config.startDate,
+          config.endDate,
+          departments,
+          config.projectLead
+        )
+      );
+    }
+    setActDept(departments[0] || "Operation");
+    setActPic(config.projectLead.trim());
+    setActStart(config.startDate);
+    setActDeadline(
+      addDaysToDate(config.startDate, Math.min(14, Math.max(1, diffDays(config.startDate, config.endDate))))
+    );
+    setStep(2);
+  };
+
+  const handleApplyTemplateNow = (tpl: TemplateChoice) => {
+    setTemplateChoice(tpl);
+    setDraftActivities(
+      buildTemplateActivities(
+        tpl,
+        config.startDate,
+        config.endDate,
+        departments,
+        config.projectLead
+      )
+    );
+  };
+
+  const handleAddDraftActivity = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actTitle.trim()) {
+      setErrorMsg("Nama aktivitas rencana kerja wajib diisi.");
+      return;
+    }
+    if (actStart > actDeadline) {
+      setErrorMsg("Tanggal mulai aktivitas tidak boleh melebihi target selesai.");
+      return;
+    }
+    const next: DraftActivity = {
+      tempId: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: actTitle.trim(),
+      description:
+        actDesc.trim() || `Aktivitas pada fase ${actPhase} untuk proyek ${config.projectTitle.trim()}.`,
+      department: actDept,
+      phase: actPhase,
+      pic: actPic.trim() || config.projectLead.trim() || "-",
+      startDate: actStart,
+      deadline: actDeadline,
+      priority: actPriority,
+    };
+    setDraftActivities((prev) => [...prev, next]);
+    setActTitle("");
+    setActDesc("");
+    setErrorMsg("");
+  };
+
+  const handleRemoveDraftActivity = (tempId: string) => {
+    setDraftActivities((prev) => prev.filter((a) => a.tempId !== tempId));
+  };
+
+  const handleFinalize = (targetView: "dashboard" | "tracker") => {
+    const nowIso = new Date().toISOString();
+    const nowStamp = `${config.startDate} ${new Date().toTimeString().slice(0, 5)}`;
+
+    const createdTasks: ActionTask[] = [];
+    for (const draft of draftActivities) {
+      const id = generateUniqueTaskId(draft.department, createdTasks);
+      createdTasks.push({
+        id,
+        title: draft.title,
+        description: draft.description,
+        department: draft.department,
+        phase: draft.phase,
+        pic: draft.pic,
+        startDate: draft.startDate,
+        deadline: draft.deadline,
+        progress: 0,
+        status: "Not Started",
+        priority: draft.priority,
+        lastUpdateNote: "Rencana kerja terdaftar saat inisiasi proyek baru.",
+        lastUpdatedBy: config.projectLead.trim(),
+        lastUpdatedAt: nowStamp,
+        logs: [],
+      });
+    }
+
+    const finalConfig: ProjectConfig = {
+      ...config,
+      projectTitle: config.projectTitle.trim(),
+      projectCode:
+        config.projectCode.trim() || generateProjectCode(existingProjects),
+      programPeriodLabel:
+        config.programPeriodLabel.trim() || DEFAULT_PROJECT_CONFIG.programPeriodLabel,
+      projectDescription: config.projectDescription.trim(),
+      projectLead: config.projectLead.trim(),
+      projectLeadContact: config.projectLeadContact.trim(),
+      sponsorName: config.sponsorName.trim() || DEFAULT_PROJECT_CONFIG.sponsorName,
+    };
+
+    const workspace: ProjectWorkspace = {
+      id: `prj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      config: finalConfig,
+      departments,
+      tasks: createdTasks,
+      simulatedDate: finalConfig.startDate,
+    };
+
+    onCreateProject(workspace, targetView);
+  };
+
+  const stepsMeta = [
+    { num: 1 as const, label: "Pengaturan Project", icon: FolderPlus },
+    { num: 2 as const, label: "Activity Plan & Target", icon: ListTodo },
+    { num: 3 as const, label: "Siap Monitoring", icon: Rocket },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="wizard-new-project-title"
+    >
+      <div className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <FolderPlus className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2
+                id="wizard-new-project-title"
+                className="text-base font-bold text-slate-900 truncate"
+              >
+                Mulai Project Baru
+              </h2>
+              <p className="text-xs text-slate-500 truncate">
+                Panduan setup proyek dari konfigurasi awal, activity plan, hingga siap dipantau.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
+            aria-label="Tutup panduan proyek baru"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Stepper */}
+        <div className="px-6 py-3 border-b border-slate-200 bg-white">
+          <div className="grid grid-cols-3 gap-2">
+            {stepsMeta.map((s) => {
+              const Icon = s.icon;
+              const isCurrent = step === s.num;
+              const isDone = step > s.num;
+              return (
+                <button
+                  key={s.num}
+                  type="button"
+                  onClick={() => {
+                    if (s.num < step) {
+                      setErrorMsg("");
+                      setStep(s.num);
+                    }
+                  }}
+                  disabled={s.num > step}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left transition-colors ${
+                    isCurrent
+                      ? "bg-blue-50 border-blue-300 text-blue-800"
+                      : isDone
+                      ? "bg-emerald-50/60 border-emerald-200 text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                      : "bg-slate-50 border-slate-200 text-slate-400 cursor-default"
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono font-bold shrink-0 ${
+                      isCurrent
+                        ? "bg-blue-600 text-white"
+                        : isDone
+                        ? "bg-emerald-600 text-white"
+                        : "bg-slate-200 text-slate-500"
+                    }`}
+                  >
+                    {isDone ? <Check className="w-3.5 h-3.5" /> : s.num}
+                  </span>
+                  <div className="min-w-0 hidden sm:block">
+                    <div className="text-[11px] font-mono opacity-75">
+                      Langkah 0{s.num}
+                    </div>
+                    <div className="text-xs font-semibold truncate flex items-center gap-1">
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{s.label}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {errorMsg && (
+            <div className="px-4 py-2.5 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-lg">
+              {errorMsg}
+            </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-5">
+              {/* Identitas & Charter */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                  1. Identitas & Tata Kelola Proyek
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Judul Proyek Baru *
+                    </label>
+                    <input
+                      type="text"
+                      value={config.projectTitle}
+                      onChange={(e) => {
+                        setConfig((p) => ({ ...p, projectTitle: e.target.value }));
+                        setErrorMsg("");
+                      }}
+                      placeholder="Contoh: Pembukaan Cabang Surabaya 2027"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Kode Proyek
+                    </label>
+                    <input
+                      type="text"
+                      value={config.projectCode}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, projectCode: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Jenis Proyek
+                    </label>
+                    <select
+                      value={config.projectType || "Umum"}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, projectType: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    >
+                      <option value="Umum">Proyek Umum</option>
+                      <option value="Produk / IT">Produk / IT &amp; Software</option>
+                      <option value="Operasional / Buka Cabang">Operasional / Buka Cabang</option>
+                      <option value="Konstruksi">Konstruksi &amp; Infrastruktur</option>
+                      <option value="Marketing / Event">Marketing / Campaign / Event</option>
+                      <option value="Kustom">Kustom</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Project Manager / PIC Utama *
+                    </label>
+                    <input
+                      type="text"
+                      value={config.projectLead}
+                      onChange={(e) => {
+                        setConfig((p) => ({ ...p, projectLead: e.target.value }));
+                        setErrorMsg("");
+                      }}
+                      placeholder="Nama penanggung jawab"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Sponsor Proyek
+                    </label>
+                    <input
+                      type="text"
+                      value={config.sponsorName}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, sponsorName: e.target.value }))
+                      }
+                      placeholder="Komite Eksekutif"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Label Periode
+                    </label>
+                    <input
+                      type="text"
+                      value={config.programPeriodLabel}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          programPeriodLabel: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Tujuan & Ruang Lingkup Ringkas (Project Charter)
+                  </label>
+                  <input
+                    type="text"
+                    value={config.projectDescription}
+                    onChange={(e) =>
+                      setConfig((p) => ({
+                        ...p,
+                        projectDescription: e.target.value,
+                      }))
+                    }
+                    placeholder="Sasaran utama yang ingin dicapai pada proyek ini"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                  />
+                </div>
+              </div>
+
+              {/* Kalender & Preset Durasi */}
+              <div className="space-y-3 pt-4 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                    <span>2. Jadwal & Durasi Proyek</span>
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {DURATION_PRESETS.map((preset) => (
+                      <button
+                        key={preset.months}
+                        type="button"
+                        onClick={() => applyDurationPreset(preset.months)}
+                        className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Mulai Proyek
+                    </label>
+                    <input
+                      type="date"
+                      value={config.startDate}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, startDate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Batas Akhir
+                    </label>
+                    <input
+                      type="date"
+                      value={config.endDate}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, endDate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Target Go-Live
+                    </label>
+                    <input
+                      type="date"
+                      value={config.goLiveDate}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, goLiveDate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Hari Kerja Efektif
+                    </label>
+                    <select
+                      value={config.workdays}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          workdays: e.target.value as WorkdaysMode,
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-blue-600"
+                    >
+                      {(Object.keys(WORKDAYS_LABELS) as WorkdaysMode[]).map((m) => (
+                        <option key={m} value={m}>
+                          {WORKDAYS_LABELS[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-3 text-xs text-slate-600">
+                  <span className="font-mono bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">
+                    Durasi: <strong>{totalCalendarDays}</strong> hari kalender
+                  </span>
+                  <span className="font-mono bg-slate-50 border border-slate-200 px-2.5 py-1 rounded">
+                    Efektif: <strong>{totalWorkdays}</strong> hari kerja
+                  </span>
+                </div>
+              </div>
+
+              {/* Divisi & Template Awal */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-4 border-t border-slate-200">
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-blue-600" />
+                    <span>3. Divisi Terlibat ({departments.length})</span>
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {departments.map((dept) => (
+                      <span
+                        key={dept}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-800 border border-slate-200 rounded-full"
+                      >
+                        {dept}
+                        {departments.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDepartment(dept)}
+                            className="text-slate-400 hover:text-red-600"
+                            aria-label={`Hapus divisi ${dept}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newDeptName}
+                      onChange={(e) => setNewDeptName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddDepartment();
+                        }
+                      }}
+                      placeholder="Tambah divisi kustom (mis: Finance, Legal)"
+                      className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddDepartment}
+                      className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                    >
+                      + Tambah
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-blue-600" />
+                    <span>4. Template Activity Plan Awal</span>
+                  </h3>
+                  <div className="space-y-2">
+                    {[
+                      {
+                        id: "pmbok-basic" as const,
+                        title: "Template 5 Fase (5 Aktivitas)",
+                        desc: "Struktur dasar lengkap dari Inisiasi hingga Penutupan.",
+                      },
+                      {
+                        id: "product-launch" as const,
+                        title: "Template Peluncuran / Go-Live (8 Aktivitas)",
+                        desc: "Rencana lintas departemen siap sesuaikan tanggal & PIC.",
+                      },
+                      {
+                        id: "blank" as const,
+                        title: "Mulai dari Kosong (0 Aktivitas)",
+                        desc: "Input manual semua activity plan dari awal.",
+                      },
+                    ].map((opt) => {
+                      const active = templateChoice === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleApplyTemplateNow(opt.id)}
+                          className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer flex items-start gap-2.5 ${
+                            active
+                              ? "bg-blue-50 border-blue-500 ring-1 ring-blue-500/30"
+                              : "bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300"
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              active ? "border-blue-600" : "border-slate-300"
+                            }`}
+                          >
+                            {active && (
+                              <span className="w-2 h-2 rounded-full bg-blue-600" />
+                            )}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-slate-900">
+                              {opt.title}
+                            </span>
+                            <span className="block text-[11px] text-slate-500 mt-0.5">
+                              {opt.desc}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Input Activity Plan & Target Proyek
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Tambahkan target kerja awal sekarang atau lengkapi nanti di menu Rencana Kerja.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-full tabular-nums">
+                  {draftActivities.length} aktivitas terdaftar
+                </span>
+              </div>
+
+              {/* Inline quick activity creator */}
+              <form
+                onSubmit={handleAddDraftActivity}
+                className="p-4 rounded-lg border border-slate-200 bg-slate-50/70 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-6">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Nama Aktivitas / Target *
+                    </label>
+                    <input
+                      type="text"
+                      value={actTitle}
+                      onChange={(e) => setActTitle(e.target.value)}
+                      placeholder="Contoh: Persetujuan Desain & RAB Proyek"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Fase Proyek
+                    </label>
+                    <select
+                      value={actPhase}
+                      onChange={(e) => setActPhase(e.target.value as PmbokPhase)}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    >
+                      {PMBOK_PHASES.map((ph, idx) => (
+                        <option key={ph} value={ph}>
+                          0{idx + 1}. {ph}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Departemen / Divisi
+                    </label>
+                    <select
+                      value={actDept}
+                      onChange={(e) => setActDept(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    >
+                      {departments.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      PIC
+                    </label>
+                    <input
+                      type="text"
+                      value={actPic}
+                      onChange={(e) => setActPic(e.target.value)}
+                      placeholder="Nama PIC"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Mulai
+                    </label>
+                    <input
+                      type="date"
+                      min={config.startDate}
+                      max={config.endDate}
+                      value={actStart}
+                      onChange={(e) => {
+                        const nextStart = e.target.value;
+                        setActStart(nextStart);
+                        if (nextStart) {
+                          const computedEnd = addWorkdaysSkippingHolidays(
+                            nextStart,
+                            actDurationDays || 1,
+                            config.workdays
+                          );
+                          setActDeadline(computedEnd);
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label
+                      className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
+                      title="Jumlah hari kerja (akhir pekan & tanggal merah dilewati otomatis)"
+                    >
+                      Durasi (Hari)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={actDurationDays}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        const safeDays = Number.isFinite(raw)
+                          ? Math.max(1, Math.min(365, Math.round(raw)))
+                          : 1;
+                        setActDurationDays(safeDays);
+                        if (actStart) {
+                          setActDeadline(
+                            addWorkdaysSkippingHolidays(
+                              actStart,
+                              safeDays,
+                              config.workdays
+                            )
+                          );
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Target Selesai
+                    </label>
+                    <input
+                      type="date"
+                      min={actStart || config.startDate}
+                      max={config.endDate}
+                      value={actDeadline}
+                      onChange={(e) => {
+                        const nextEnd = e.target.value;
+                        if (nextEnd && actStart && nextEnd < actStart) {
+                          setActDeadline(actStart);
+                          setActDurationDays(
+                            Math.max(
+                              1,
+                              countWorkdaysExcludingHolidays(
+                                actStart,
+                                actStart,
+                                config.workdays
+                              )
+                            )
+                          );
+                          return;
+                        }
+                        setActDeadline(nextEnd);
+                        if (nextEnd && actStart) {
+                          const computedDays = countWorkdaysExcludingHolidays(
+                            actStart,
+                            nextEnd,
+                            config.workdays
+                          );
+                          setActDurationDays(Math.max(1, computedDays));
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 flex gap-2">
+                    <select
+                      value={actPriority}
+                      onChange={(e) =>
+                        setActPriority(e.target.value as TaskPriority)
+                      }
+                      aria-label="Prioritas Aktivitas"
+                      className="flex-1 min-w-0 px-2 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    >
+                      {PRIORITY_OPTIONS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Tambah</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-0.5">
+                  <span>
+                    Target selesai otomatis menghitung{" "}
+                    <strong className="text-slate-700 font-semibold">
+                      {actDurationDays} hari kerja
+                    </strong>{" "}
+                    {config.workdays === "all-days"
+                      ? "(termasuk akhir pekan)."
+                      : "(akhir pekan & tanggal merah nasional dilewati)."}
+                  </span>
+                  {skippedHolidays.length > 0 && (
+                    <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium">
+                      Melewati {skippedHolidays.length} libur nasional:{" "}
+                      {skippedHolidays
+                        .slice(0, 2)
+                        .map((h) => `${formatDateIndo(h.date)} (${h.name})`)
+                        .join(", ")}
+                      {skippedHolidays.length > 2
+                        ? `, +${skippedHolidays.length - 2} lainnya`
+                        : ""}
+                    </span>
+                  )}
+                </div>
+              </form>
+
+              {/* Draft activities list */}
+              {draftActivities.length === 0 ? (
+                <div className="py-10 text-center border border-dashed border-slate-200 rounded-lg bg-slate-50/40">
+                  <ListTodo className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+                  <p className="text-xs font-medium text-slate-600">
+                    Belum ada aktivitas. Anda dapat menambahkannya di atas atau lanjut langsung ke monitoring.
+                  </p>
+                </div>
+              ) : (
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                  {draftActivities.map((item, idx) => (
+                    <div
+                      key={item.tempId}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-mono font-semibold text-slate-400">
+                            #{idx + 1}
+                          </span>
+                          <span className="font-semibold text-slate-700">
+                            {item.department}
+                          </span>
+                          <span>·</span>
+                          <span className="text-blue-700 font-medium">
+                            {item.phase}
+                          </span>
+                          <span>·</span>
+                          <span>PIC: {item.pic}</span>
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900 truncate mt-0.5">
+                          {item.title}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="hidden sm:inline font-mono text-[11px] text-slate-500 tabular-nums">
+                          {formatDateIndo(item.startDate)} – {formatDateIndo(item.deadline)}
+                        </span>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-700">
+                          {item.priority}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftActivity(item.tempId)}
+                          className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50"
+                          aria-label={`Hapus ${item.title}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-5">
+              <div className="p-5 rounded-xl bg-gradient-to-br from-blue-50 to-slate-50 border border-blue-200/80 flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <div className="text-[11px] font-mono font-semibold text-blue-700">
+                    {config.projectCode} · {config.programPeriodLabel}
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {config.projectTitle}
+                  </h3>
+                  {config.projectDescription && (
+                    <p className="text-xs text-slate-600">
+                      {config.projectDescription}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                  <div className="text-[11px] text-slate-500">
+                    Periode & Go-Live
+                  </div>
+                  <div className="text-xs font-mono font-bold text-slate-900 mt-1">
+                    {formatDateIndo(config.startDate, true)} –{" "}
+                    {formatDateIndo(config.endDate, true)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    Go-Live: {formatDateIndo(config.goLiveDate, true)} ({totalWorkdays} hari kerja)
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                  <div className="text-[11px] text-slate-500">
+                    PIC Utama & Sponsor
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 mt-1">
+                    {config.projectLead}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Sponsor: {config.sponsorName}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-lg border border-slate-200 bg-white">
+                  <div className="text-[11px] text-slate-500">
+                    Cakupan Proyek
+                  </div>
+                  <div className="text-xs font-mono font-bold text-slate-900 mt-1 tabular-nums">
+                    {draftActivities.length} Activity Plan
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    {departments.length} Divisi Terlibat
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700 uppercase tracking-wide">
+                  Distribusi Activity Plan per Fase Proyek
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {phaseBreakdown.map((item, idx) => (
+                    <div
+                      key={item.phase}
+                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/70"
+                    >
+                      <div className="text-[10px] font-mono text-slate-400">
+                        0{idx + 1}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-800 leading-snug min-h-[2rem]">
+                        {item.phase}
+                      </div>
+                      <div className="text-lg font-mono font-bold text-blue-700 tabular-nums mt-1">
+                        {item.count}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {step > 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg("");
+                  setStep((s) => (s === 3 ? 2 : 1));
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Kembali</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+              >
+                Batal
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {step === 1 && (
+              <button
+                type="button"
+                onClick={validateStep1AndContinue}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+              >
+                <span>Lanjut ke Activity Plan</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {step === 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg("");
+                  setStep(3);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+              >
+                <span>Tinjau & Siap Monitoring</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {step === 3 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleFinalize("tracker")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                >
+                  <ListTodo className="w-3.5 h-3.5" />
+                  <span>Buka Rencana Kerja</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFinalize("dashboard")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span>Mulai Project & Pantau</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
