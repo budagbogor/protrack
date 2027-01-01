@@ -9,7 +9,6 @@ import {
   Minimize2,
   RotateCcw,
   Send,
-  Sparkles,
   X,
 } from "lucide-react";
 import type { PublicAiConfigStatus } from "./AiProviderModal";
@@ -245,30 +244,22 @@ export function JonAssistantWidget({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Buka Jon AI Assistant"
-        className="no-print fixed bottom-5 right-5 z-40 group inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-full bg-slate-950 text-white shadow-xl shadow-slate-900/25 border border-slate-800 hover:bg-slate-900 hover:scale-[1.03] active:scale-[0.99] transition-all cursor-pointer"
+        title="Tanya Jon — Pakar Proyek AI"
+        aria-label="Tanya Jon — Pakar Proyek AI"
+        className="no-print fixed bottom-5 right-5 z-40 group w-14 h-14 rounded-full bg-white shadow-xl shadow-slate-900/20 ring-2 ring-lime-400 hover:ring-lime-300 hover:scale-105 active:scale-95 transition-all cursor-pointer flex items-center justify-center p-0"
       >
-        <span className="relative w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden ring-2 ring-lime-400/80 shrink-0">
+        <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
           <img
             src="/jon-avatar.png"
             alt="Jon AI Assistant"
             className="w-full h-full object-cover scale-105"
           />
-          <span
-            className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
-              aiConfigStatus?.configured ? "bg-lime-400" : "bg-amber-400"
-            }`}
-          />
         </span>
-        <span className="text-left leading-tight">
-          <span className="block text-xs font-bold tracking-tight flex items-center gap-1">
-            Tanya Jon
-            <Sparkles className="w-3 h-3 text-lime-400" aria-hidden="true" />
-          </span>
-          <span className="block text-[10px] text-slate-300 font-medium">
-            Pakar Proyek AI
-          </span>
-        </span>
+        <span
+          className={`absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded-full ring-2 ring-white ${
+            aiConfigStatus?.configured ? "bg-lime-500" : "bg-amber-400"
+          }`}
+        />
       </button>
     );
   }
