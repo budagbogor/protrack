@@ -44,14 +44,6 @@ interface JonAssistantWidgetProps {
   onOpenAiSettings?: () => void;
 }
 
-const QUICK_PROMPTS = [
-  "Ringkas kondisi proyek, progres berbobot & capaian KPI saat ini",
-  "Tugas mana yang terlambat atau menjadi bottleneck lintas divisi?",
-  "Cek rencana yang menunggu review & intervensi aktif saat ini",
-  "Analisa jalur kritis & rekomendasi percepatan ala MS Project / PMBOK",
-  "Siapa PIC yang overload & bagaimana saran realokasi beban kerjanya?",
-];
-
 function renderInlineMarkdown(text: string): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
   return parts.map((part, idx) => {
@@ -390,39 +382,14 @@ export function JonAssistantWidget({
         className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-[#f5f7fb]"
       >
         {messages.length === 0 ? (
-          <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex items-start gap-3">
-              <img
-                src="/jon-avatar.png"
-                alt="Jon"
-                className="w-12 h-12 rounded-full object-cover bg-slate-50 border border-slate-200 shrink-0"
-              />
-              <div className="space-y-1 text-xs">
-                <div className="font-bold text-slate-900">
-                  Halo, {currentUser.name}! Saya Jon 👋
-                </div>
-                <p className="text-slate-600 leading-relaxed">
-                  Saya asisten AI pakar manajemen proyek (pengalaman 10+ tahun: <strong>PMBOK</strong>, <strong>Microsoft Project</strong>, Primavera, Jira, Asana). Saya membaca langsung seluruh aktivitas, Predecessor, KPI, bottleneck, review, dan log di <strong>Neon DB</strong> Anda.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1">
-                Pertanyaan Cepat
-              </div>
-              <div className="space-y-1.5">
-                {QUICK_PROMPTS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => void sendQuestion(q)}
-                    className="w-full text-left px-3.5 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 hover:border-blue-400 hover:text-blue-700 rounded-xl transition-colors cursor-pointer"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
+          <div className="flex items-start gap-2.5">
+            <img
+              src="/jon-avatar.png"
+              alt="Jon"
+              className="w-7 h-7 rounded-full object-cover bg-white border border-slate-200 shrink-0 mt-0.5"
+            />
+            <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200/90 shadow-xs text-xs leading-relaxed text-slate-800">
+              Halo, {currentUser.name}! Saya Jon, ada yang bisa saya bantu?
             </div>
           </div>
         ) : (
