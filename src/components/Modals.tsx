@@ -5,6 +5,7 @@ import {
   Check,
   FileSpreadsheet,
   History,
+  Link2,
   MessageSquare,
   Pencil,
   Plus,
@@ -15,6 +16,9 @@ import {
 } from "lucide-react";
 import {
   ActionTask,
+  DEPENDENCY_TYPE_DESCRIPTIONS,
+  DEPENDENCY_TYPE_LABELS,
+  DEPENDENCY_TYPE_OPTIONS,
   Department,
   PMBOK_PHASES,
   PRIORITY_OPTIONS,
@@ -22,6 +26,7 @@ import {
   ProjectConfig,
   TaskComment,
   TaskCommentKind,
+  TaskDependencyType,
   TaskPriority,
   TaskStatus,
   TeamMember,
@@ -37,6 +42,10 @@ import {
   addWorkdaysSkippingHolidays,
   countWorkdaysExcludingHolidays,
 } from "../utils/idHolidays";
+import {
+  computeDependentSchedule,
+  wouldCreateDependencyCycle,
+} from "../utils/taskDependencies";
 import { StatusIndicator } from "./StatusBadge";
 
 interface UpdateProgressModalProps {
@@ -610,6 +619,7 @@ export function UpdateProgressModal({
 interface TaskFormModalProps {
   isOpen: boolean;
   editingTask: ActionTask | null;
+  existingTasks?: ActionTask[];
   departments: string[];
   teamMembers?: TeamMember[];
   defaultDepartment: Department;
@@ -626,6 +636,7 @@ interface TaskFormModalProps {
 export function TaskFormModal({
   isOpen,
   editingTask,
+  existingTasks = [],
   departments,
   teamMembers = [],
   defaultDepartment,
@@ -642,6 +653,10 @@ export function TaskFormModal({
   const [pic, setPic] = useState("");
   const [startDate, setStartDate] = useState(projectConfig.startDate);
   const [deadline, setDeadline] = useState(projectConfig.endDate);
+  const [durationDays, setDurationDays] = useState(10);
+  const [dependencyType, setDependencyType] = useState<TaskDependencyType>("MANUAL");
+  const [predecessorId, setPredecessorId] = useState("");
+  const [lagDays, setLagDays] = useState(0);
   const [priority, setPriority] = useState<TaskPriority>(projectConfig.defaultPriority);
   const [status, setStatus] = useState<TaskStatus>("Not Started");
   const [progress, setProgress] = useState(0);
@@ -675,12 +690,35 @@ export function TaskFormModal({
         setPic(editingTask.pic);
         setStartDate(editingTask.startDate);
         setDeadline(editingTask.deadline);
+        setDurationDays(
+          Math.max(
+            1,
+            countWorkdaysExcludingHolidays(
+              editingTask.startDate,
+              editingTask.deadline,
+              projectConfig.workdays
+            )
+          )
+        );
+        setDependencyType(editingTask.dependencyType || "MANUAL");
+        setPredecessorId(editingTask.predecessorId || "");
+        setLagDays(editingTask.dependencyLagDays || 0);
         setPriority(editingTask.priority);
         setStatus(editingTask.status);
         setProgress(editingTask.progress);
         setLastUpdateNote(editingTask.lastUpdateNote);
         setBlockerNote(editingTask.blockerNote || "");
       } else {
+        const initStart = clampDateToRange(
+          projectConfig.startDate,
+          projectConfig.startDate,
+          projectConfig.endDate
+        );
+        const initEnd = clampDateToRange(
+          addDaysToDate(projectConfig.startDate, 30),
+          projectConfig.startDate,
+          projectConfig.endDate
+        );
         setTitle("");
         setDescription("");
         setDepartment(
@@ -690,20 +728,17 @@ export function TaskFormModal({
         );
         setPhase("Perencanaan");
         setPic("");
-        setStartDate(
-          clampDateToRange(
-            projectConfig.startDate,
-            projectConfig.startDate,
-            projectConfig.endDate
+        setStartDate(initStart);
+        setDeadline(initEnd);
+        setDurationDays(
+          Math.max(
+            1,
+            countWorkdaysExcludingHolidays(initStart, initEnd, projectConfig.workdays)
           )
         );
-        setDeadline(
-          clampDateToRange(
-            addDaysToDate(projectConfig.startDate, 30),
-            projectConfig.startDate,
-            projectConfig.endDate
-          )
-        );
+        setDependencyType("MANUAL");
+        setPredecessorId("");
+        setLagDays(0);
         setPriority(projectConfig.defaultPriority);
         setStatus("Not Started");
         setProgress(0);
@@ -712,6 +747,30 @@ export function TaskFormModal({
       }
     }
   }, [isOpen, editingTask, defaultDepartment, departments, projectConfig]);
+
+  const availablePredecessors = existingTasks.filter((t) => {
+    if (editingTask && t.id === editingTask.id) return false;
+    if (editingTask && wouldCreateDependencyCycle(existingTasks, editingTask.id, t.id)) {
+      return false;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!isOpen || dependencyType === "MANUAL") return;
+    if (!predecessorId) return;
+    const pred = existingTasks.find((t) => t.id === predecessorId);
+    if (!pred) return;
+    const computed = computeDependentSchedule(
+      pred,
+      dependencyType,
+      durationDays || 1,
+      projectConfig.workdays,
+      lagDays
+    );
+    setStartDate(computed.startDate);
+    setDeadline(computed.deadline);
+  }, [isOpen, dependencyType, predecessorId, lagDays, durationDays, projectConfig.workdays, existingTasks]);
 
   if (!isOpen) return null;
 
@@ -777,6 +836,10 @@ export function TaskFormModal({
       setErrorMsg("Nama rencana kerja dan PIC penanggung jawab wajib diisi.");
       return;
     }
+    if (dependencyType !== "MANUAL" && !predecessorId) {
+      setErrorMsg("Pilih aktivitas pendahulu untuk ketergantungan jadwal.");
+      return;
+    }
     if (startDate > deadline) {
       setErrorMsg("Tanggal mulai tidak boleh melebihi rencana selesai.");
       return;
@@ -792,6 +855,9 @@ export function TaskFormModal({
         pic: pic.trim(),
         startDate,
         deadline,
+        dependencyType,
+        predecessorId: dependencyType === "MANUAL" ? undefined : predecessorId,
+        dependencyLagDays: dependencyType === "MANUAL" ? 0 : lagDays,
         progress,
         status: progress === 100 ? "Completed" : status,
         priority,
@@ -1043,33 +1109,198 @@ export function TaskFormModal({
             </select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* MS Project Dependency Controls */}
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <Link2 className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+              <span>Ketergantungan Jadwal (MS Project)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Tipe Relasi
+                </label>
+                <select
+                  value={dependencyType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as TaskDependencyType;
+                    setDependencyType(nextType);
+                    if (nextType === "MANUAL") {
+                      setPredecessorId("");
+                      setLagDays(0);
+                    } else if (!predecessorId && availablePredecessors.length > 0) {
+                      setPredecessorId(
+                        availablePredecessors[availablePredecessors.length - 1].id
+                      );
+                    }
+                  }}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                >
+                  {DEPENDENCY_TYPE_OPTIONS.map((opt) => (
+                    <option
+                      key={opt}
+                      value={opt}
+                      disabled={opt !== "MANUAL" && availablePredecessors.length === 0}
+                    >
+                      {DEPENDENCY_TYPE_LABELS[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Aktivitas Pendahulu
+                </label>
+                <select
+                  value={predecessorId}
+                  disabled={dependencyType === "MANUAL" || availablePredecessors.length === 0}
+                  onChange={(e) => setPredecessorId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
+                >
+                  <option value="">
+                    {availablePredecessors.length === 0
+                      ? "Belum ada tugas lain"
+                      : "Pilih tugas pendahulu..."}
+                  </option>
+                  {availablePredecessors.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.id} · {t.title} ({formatDateIndo(t.startDate)} – {formatDateIndo(t.deadline)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
+                  title="Positif = jeda (lag), Negatif = tumpang tindih (lead)"
+                >
+                  Lag/Lead
+                </label>
+                <input
+                  type="number"
+                  min={-60}
+                  max={120}
+                  disabled={dependencyType === "MANUAL"}
+                  value={lagDays}
+                  onChange={(e) => setLagDays(Math.round(Number(e.target.value) || 0))}
+                  className="w-full px-2 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {DEPENDENCY_TYPE_DESCRIPTIONS[dependencyType]}
+              {dependencyType !== "MANUAL" && (
+                <span> (Angka positif = jeda hari kerja, negatif = overlap.)</span>
+              )}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Waktu Mulai
+                {dependencyType !== "MANUAL" && (
+                  <span className="ml-1.5 text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                    Otomatis
+                  </span>
+                )}
               </label>
               <input
                 type="date"
-                min={projectConfig.startDate}
-                max={projectConfig.endDate}
+                readOnly={dependencyType !== "MANUAL"}
+                min={dependencyType === "MANUAL" ? projectConfig.startDate : undefined}
+                max={dependencyType === "MANUAL" ? projectConfig.endDate : undefined}
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setStartDate(nextStart);
+                  if (nextStart) {
+                    setDeadline(
+                      addWorkdaysSkippingHolidays(
+                        nextStart,
+                        durationDays || 1,
+                        projectConfig.workdays
+                      )
+                    );
+                  }
+                }}
+                className={`w-full px-3 py-2 text-sm font-mono border rounded-lg focus:outline-none ${
+                  dependencyType !== "MANUAL"
+                    ? "bg-blue-50/60 border-blue-200 text-blue-950"
+                    : "border-slate-300 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                }`}
                 required
+              />
+            </div>
+
+            <div>
+              <label
+                className="block text-sm font-medium text-slate-700 mb-1 whitespace-nowrap"
+                title="Jumlah hari kerja (akhir pekan & tanggal merah dilewati otomatis)"
+              >
+                Durasi (Hari)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={durationDays}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  const safeDays = Number.isFinite(raw)
+                    ? Math.max(1, Math.min(365, Math.round(raw)))
+                    : 1;
+                  setDurationDays(safeDays);
+                  if (dependencyType === "MANUAL" && startDate) {
+                    setDeadline(
+                      addWorkdaysSkippingHolidays(
+                        startDate,
+                        safeDays,
+                        projectConfig.workdays
+                      )
+                    );
+                  }
+                }}
+                className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
               />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Rencana Selesai
+                {dependencyType !== "MANUAL" && (
+                  <span className="ml-1.5 text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                    Otomatis
+                  </span>
+                )}
               </label>
               <input
                 type="date"
-                min={projectConfig.startDate}
-                max={projectConfig.endDate}
+                readOnly={dependencyType !== "MANUAL"}
+                min={dependencyType === "MANUAL" ? projectConfig.startDate : undefined}
+                max={dependencyType === "MANUAL" ? projectConfig.endDate : undefined}
                 value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                onChange={(e) => {
+                  const nextEnd = e.target.value;
+                  setDeadline(nextEnd);
+                  if (nextEnd && startDate && nextEnd >= startDate) {
+                    setDurationDays(
+                      Math.max(
+                        1,
+                        countWorkdaysExcludingHolidays(
+                          startDate,
+                          nextEnd,
+                          projectConfig.workdays
+                        )
+                      )
+                    );
+                  }
+                }}
+                className={`w-full px-3 py-2 text-sm font-mono border rounded-lg focus:outline-none ${
+                  dependencyType !== "MANUAL"
+                    ? "bg-blue-50/60 border-blue-200 text-blue-950"
+                    : "border-slate-300 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                }`}
                 required
               />
             </div>

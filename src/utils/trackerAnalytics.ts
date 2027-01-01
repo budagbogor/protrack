@@ -79,6 +79,14 @@ export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
     ? raw.assignees.map((a) => String(a).trim()).filter(Boolean)
     : undefined;
   const comments = Array.isArray(raw.comments) ? raw.comments : [];
+  const validDependencyType =
+    raw.dependencyType === "FS" ||
+    raw.dependencyType === "SS" ||
+    raw.dependencyType === "FF" ||
+    raw.dependencyType === "SF" ||
+    raw.dependencyType === "MANUAL"
+      ? raw.dependencyType
+      : "MANUAL";
 
   return {
     id: raw.id && String(raw.id).trim() ? String(raw.id).trim() : `TSK-${Date.now()}`,
@@ -95,6 +103,19 @@ export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
     deadline: normEnd,
     baselineStartDate,
     baselineDeadline,
+    dependencyType: validDependencyType,
+    predecessorId:
+      validDependencyType !== "MANUAL" &&
+      typeof raw.predecessorId === "string" &&
+      raw.predecessorId.trim()
+        ? raw.predecessorId.trim()
+        : undefined,
+    dependencyLagDays:
+      validDependencyType !== "MANUAL" &&
+      typeof raw.dependencyLagDays === "number" &&
+      Number.isFinite(raw.dependencyLagDays)
+        ? Math.max(-365, Math.min(365, Math.round(raw.dependencyLagDays)))
+        : 0,
     progress,
     status: progress === 100 ? "Completed" : validStatus,
     priority: validPriority,

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   FolderPlus,
   Layers,
+  Link2,
   ListTodo,
   Pencil,
   Plus,
@@ -19,11 +20,15 @@ import {
   ActionTask,
   DEFAULT_DEPARTMENTS,
   DEFAULT_PROJECT_CONFIG,
+  DEPENDENCY_TYPE_DESCRIPTIONS,
+  DEPENDENCY_TYPE_LABELS,
+  DEPENDENCY_TYPE_OPTIONS,
   PMBOK_PHASES,
   PRIORITY_OPTIONS,
   PmbokPhase,
   ProjectConfig,
   ProjectWorkspace,
+  TaskDependencyType,
   TaskPriority,
   WORKDAYS_LABELS,
   WorkdaysMode,
@@ -43,6 +48,12 @@ import {
   countWorkdaysExcludingHolidays,
   getHolidaysInRange,
 } from "../utils/idHolidays";
+import {
+  computeDependentSchedule,
+  formatDependencyBadge,
+  recalculateDependentTasks,
+  wouldCreateDependencyCycle,
+} from "../utils/taskDependencies";
 
 type TemplateChoice = "blank" | "pmbok-basic" | "product-launch";
 
@@ -56,6 +67,9 @@ interface DraftActivity {
   startDate: string;
   deadline: string;
   priority: TaskPriority;
+  dependencyType: TaskDependencyType;
+  predecessorTempId?: string;
+  dependencyLagDays?: number;
 }
 
 interface NewProjectWizardProps {
@@ -104,6 +118,7 @@ function buildTemplateActivities(
         startDate: atPct(0),
         deadline: atPct(0.15),
         priority: "Kritis",
+        dependencyType: "MANUAL",
       },
       {
         tempId: "tpl-2",
@@ -115,6 +130,7 @@ function buildTemplateActivities(
         startDate: atPct(0.12),
         deadline: atPct(0.3),
         priority: "Kritis",
+        dependencyType: "MANUAL",
       },
       {
         tempId: "tpl-3",
@@ -126,6 +142,7 @@ function buildTemplateActivities(
         startDate: atPct(0.28),
         deadline: atPct(0.75),
         priority: "Tinggi",
+        dependencyType: "MANUAL",
       },
       {
         tempId: "tpl-4",
@@ -137,6 +154,7 @@ function buildTemplateActivities(
         startDate: atPct(0.65),
         deadline: atPct(0.9),
         priority: "Tinggi",
+        dependencyType: "MANUAL",
       },
       {
         tempId: "tpl-5",
@@ -148,6 +166,7 @@ function buildTemplateActivities(
         startDate: atPct(0.88),
         deadline: endDate,
         priority: "Kritis",
+        dependencyType: "MANUAL",
       },
     ];
   }
@@ -164,6 +183,7 @@ function buildTemplateActivities(
       startDate: atPct(0),
       deadline: atPct(0.12),
       priority: "Kritis",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-2",
@@ -175,6 +195,7 @@ function buildTemplateActivities(
       startDate: atPct(0.1),
       deadline: atPct(0.28),
       priority: "Tinggi",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-3",
@@ -186,6 +207,7 @@ function buildTemplateActivities(
       startDate: atPct(0.2),
       deadline: atPct(0.6),
       priority: "Kritis",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-4",
@@ -197,6 +219,7 @@ function buildTemplateActivities(
       startDate: atPct(0.22),
       deadline: atPct(0.65),
       priority: "Kritis",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-5",
@@ -208,6 +231,7 @@ function buildTemplateActivities(
       startDate: atPct(0.25),
       deadline: atPct(0.7),
       priority: "Tinggi",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-6",
@@ -219,6 +243,7 @@ function buildTemplateActivities(
       startDate: atPct(0.65),
       deadline: atPct(0.85),
       priority: "Kritis",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-7",
@@ -230,6 +255,7 @@ function buildTemplateActivities(
       startDate: atPct(0.55),
       deadline: atPct(0.88),
       priority: "Tinggi",
+      dependencyType: "MANUAL",
     },
     {
       tempId: "pl-8",
@@ -241,6 +267,7 @@ function buildTemplateActivities(
       startDate: atPct(0.85),
       deadline: endDate,
       priority: "Kritis",
+      dependencyType: "MANUAL",
     },
   ];
 }
@@ -286,6 +313,9 @@ export function NewProjectWizard({
     )
   );
   const [actPriority, setActPriority] = useState<TaskPriority>("Tinggi");
+  const [actDependencyType, setActDependencyType] = useState<TaskDependencyType>("MANUAL");
+  const [actPredecessorTempId, setActPredecessorTempId] = useState("");
+  const [actLagDays, setActLagDays] = useState<number>(0);
   const [editingTempId, setEditingTempId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -324,6 +354,9 @@ export function NewProjectWizard({
         addWorkdaysSkippingHolidays(today, 10, DEFAULT_PROJECT_CONFIG.workdays)
       );
       setActPriority("Tinggi");
+      setActDependencyType("MANUAL");
+      setActPredecessorTempId("");
+      setActLagDays(0);
       setEditingTempId(null);
     }
   }, [isOpen, existingProjects]);
@@ -355,6 +388,54 @@ export function NewProjectWizard({
     () => getHolidaysInRange(actStart, actDeadline, config.workdays),
     [actStart, actDeadline, config.workdays]
   );
+
+  const availablePredecessors = useMemo(() => {
+    const nodes = draftActivities.map((d) => ({
+      id: d.tempId,
+      predecessorId: d.predecessorTempId,
+      dependencyType: d.dependencyType,
+    }));
+    return draftActivities
+      .map((d, index) => ({ ...d, orderNumber: index + 1 }))
+      .filter((d) => {
+        if (editingTempId && d.tempId === editingTempId) return false;
+        if (
+          editingTempId &&
+          wouldCreateDependencyCycle(nodes, editingTempId, d.tempId)
+        ) {
+          return false;
+        }
+        return true;
+      });
+  }, [draftActivities, editingTempId]);
+
+  const selectedPredecessor = useMemo(
+    () => availablePredecessors.find((p) => p.tempId === actPredecessorTempId) ?? null,
+    [availablePredecessors, actPredecessorTempId]
+  );
+
+  useEffect(() => {
+    if (!isOpen || actDependencyType === "MANUAL" || !actPredecessorTempId) return;
+    const pred = draftActivities.find((d) => d.tempId === actPredecessorTempId);
+    if (!pred) return;
+    const computed = computeDependentSchedule(
+      pred,
+      actDependencyType,
+      actDurationDays || 1,
+      config.workdays,
+      actLagDays
+    );
+    setActStart(computed.startDate);
+    setActDeadline(computed.deadline);
+  }, [
+    isOpen,
+    actDependencyType,
+    actPredecessorTempId,
+    actLagDays,
+    actDurationDays,
+    config.workdays,
+    draftActivities,
+  ]);
 
   if (!isOpen) return null;
 
@@ -447,6 +528,9 @@ export function NewProjectWizard({
 
   const handleApplyTemplateNow = (tpl: TemplateChoice) => {
     setEditingTempId(null);
+    setActDependencyType("MANUAL");
+    setActPredecessorTempId("");
+    setActLagDays(0);
     setTemplateChoice(tpl);
     setDraftActivities(
       buildTemplateActivities(
@@ -473,6 +557,9 @@ export function NewProjectWizard({
     setActStart(item.startDate);
     setActDeadline(item.deadline);
     setActPriority(item.priority);
+    setActDependencyType(item.dependencyType || "MANUAL");
+    setActPredecessorTempId(item.predecessorTempId || "");
+    setActLagDays(item.dependencyLagDays || 0);
     setActDurationDays(
       Math.max(
         1,
@@ -493,13 +580,35 @@ export function NewProjectWizard({
     setEditingTempId(null);
     setActTitle("");
     setActDesc("");
+    setActDependencyType("MANUAL");
+    setActPredecessorTempId("");
+    setActLagDays(0);
     setErrorMsg("");
+  };
+
+  const recalculateDrafts = (list: DraftActivity[]): DraftActivity[] => {
+    const mapped = list.map((item) => ({
+      ...item,
+      id: item.tempId,
+      predecessorId: item.predecessorTempId,
+    }));
+    const recalculated = recalculateDependentTasks(mapped, config.workdays);
+    return recalculated.map(({ id: _id, predecessorId, ...rest }) => ({
+      ...rest,
+      dependencyType: rest.dependencyType || "MANUAL",
+      predecessorTempId: predecessorId,
+      dependencyLagDays: rest.dependencyType === "MANUAL" ? 0 : rest.dependencyLagDays || 0,
+    }));
   };
 
   const handleAddDraftActivity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!actTitle.trim()) {
       setErrorMsg("Nama aktivitas rencana kerja wajib diisi.");
+      return;
+    }
+    if (actDependencyType !== "MANUAL" && !actPredecessorTempId) {
+      setErrorMsg("Pilih aktivitas pendahulu untuk ketergantungan jadwal.");
       return;
     }
     if (actStart > actDeadline) {
@@ -511,28 +620,36 @@ export function NewProjectWizard({
       actDesc.trim() ||
       `Aktivitas pada fase ${actPhase} untuk proyek ${config.projectTitle.trim()}.`;
     const cleanPic = actPic.trim() || config.projectLead.trim() || "-";
+    const nextDepType = actDependencyType;
+    const nextPred = nextDepType === "MANUAL" ? undefined : actPredecessorTempId;
+    const nextLag = nextDepType === "MANUAL" ? 0 : actLagDays;
 
     if (editingTempId) {
-      setDraftActivities((prev) =>
-        prev.map((a) =>
-          a.tempId === editingTempId
-            ? {
-                ...a,
-                title: cleanTitle,
-                description: cleanDesc,
-                department: actDept,
-                phase: actPhase,
-                pic: cleanPic,
-                startDate: actStart,
-                deadline: actDeadline,
-                priority: actPriority,
-              }
-            : a
-        )
+      const updated = draftActivities.map((a) =>
+        a.tempId === editingTempId
+          ? {
+              ...a,
+              title: cleanTitle,
+              description: cleanDesc,
+              department: actDept,
+              phase: actPhase,
+              pic: cleanPic,
+              startDate: actStart,
+              deadline: actDeadline,
+              priority: actPriority,
+              dependencyType: nextDepType,
+              predecessorTempId: nextPred,
+              dependencyLagDays: nextLag,
+            }
+          : a
       );
+      setDraftActivities(recalculateDrafts(updated));
       setEditingTempId(null);
       setActTitle("");
       setActDesc("");
+      setActDependencyType("MANUAL");
+      setActPredecessorTempId("");
+      setActLagDays(0);
       setErrorMsg("");
       return;
     }
@@ -547,10 +664,16 @@ export function NewProjectWizard({
       startDate: actStart,
       deadline: actDeadline,
       priority: actPriority,
+      dependencyType: nextDepType,
+      predecessorTempId: nextPred,
+      dependencyLagDays: nextLag,
     };
-    setDraftActivities((prev) => [...prev, next]);
+    setDraftActivities((prev) => recalculateDrafts([...prev, next]));
     setActTitle("");
     setActDesc("");
+    setActDependencyType("MANUAL");
+    setActPredecessorTempId("");
+    setActLagDays(0);
     setErrorMsg("");
   };
 
@@ -558,16 +681,19 @@ export function NewProjectWizard({
     if (editingTempId === tempId) {
       handleCancelEditDraftActivity();
     }
-    setDraftActivities((prev) => prev.filter((a) => a.tempId !== tempId));
+    setDraftActivities((prev) => recalculateDrafts(prev.filter((a) => a.tempId !== tempId)));
   };
 
   const handleFinalize = (targetView: "dashboard" | "tracker") => {
     const nowIso = new Date().toISOString();
     const nowStamp = `${config.startDate} ${new Date().toTimeString().slice(0, 5)}`;
 
+    const syncedDrafts = recalculateDrafts(draftActivities);
+    const idMap = new Map<string, string>();
     const createdTasks: ActionTask[] = [];
-    for (const draft of draftActivities) {
+    for (const draft of syncedDrafts) {
       const id = generateUniqueTaskId(draft.department, createdTasks);
+      idMap.set(draft.tempId, id);
       createdTasks.push({
         id,
         title: draft.title,
@@ -577,6 +703,9 @@ export function NewProjectWizard({
         pic: draft.pic,
         startDate: draft.startDate,
         deadline: draft.deadline,
+        dependencyType: draft.dependencyType || "MANUAL",
+        predecessorId: undefined,
+        dependencyLagDays: draft.dependencyType === "MANUAL" ? 0 : draft.dependencyLagDays || 0,
         progress: 0,
         status: "Not Started",
         priority: draft.priority,
@@ -585,6 +714,18 @@ export function NewProjectWizard({
         lastUpdatedAt: nowStamp,
         logs: [],
       });
+    }
+    for (let i = 0; i < syncedDrafts.length; i++) {
+      const draft = syncedDrafts[i];
+      if (draft.dependencyType && draft.dependencyType !== "MANUAL" && draft.predecessorTempId) {
+        const mappedPredId = idMap.get(draft.predecessorTempId);
+        if (mappedPredId) {
+          createdTasks[i].predecessorId = mappedPredId;
+        } else {
+          createdTasks[i].dependencyType = "MANUAL";
+          createdTasks[i].dependencyLagDays = 0;
+        }
+      }
     }
 
     const finalConfig: ProjectConfig = {
@@ -1137,6 +1278,116 @@ export function NewProjectWizard({
                   </div>
                 </div>
 
+                {/* MS Project Dependency Row */}
+                <div className="p-3 rounded-lg bg-white border border-slate-200/90 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-5">
+                      <label className="flex items-center gap-1 text-[11px] font-medium text-slate-600 mb-1">
+                        <Link2 className="w-3 h-3 text-indigo-600" aria-hidden="true" />
+                        <span>Ketergantungan Jadwal (MS Project)</span>
+                      </label>
+                      <select
+                        value={actDependencyType}
+                        onChange={(e) => {
+                          const nextType = e.target.value as TaskDependencyType;
+                          setActDependencyType(nextType);
+                          if (nextType === "MANUAL") {
+                            setActPredecessorTempId("");
+                            setActLagDays(0);
+                          } else if (!actPredecessorTempId && availablePredecessors.length > 0) {
+                            setActPredecessorTempId(
+                              availablePredecessors[availablePredecessors.length - 1].tempId
+                            );
+                          }
+                        }}
+                        aria-label="Tipe Ketergantungan Jadwal"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      >
+                        {DEPENDENCY_TYPE_OPTIONS.map((opt) => (
+                          <option
+                            key={opt}
+                            value={opt}
+                            disabled={opt !== "MANUAL" && availablePredecessors.length === 0}
+                          >
+                            {DEPENDENCY_TYPE_LABELS[opt]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Aktivitas Pendahulu (Predecessor)
+                      </label>
+                      <select
+                        value={actPredecessorTempId}
+                        disabled={
+                          actDependencyType === "MANUAL" || availablePredecessors.length === 0
+                        }
+                        onChange={(e) => setActPredecessorTempId(e.target.value)}
+                        aria-label="Aktivitas Pendahulu"
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        <option value="">
+                          {availablePredecessors.length === 0
+                            ? "Tambahkan min. 1 aktivitas lebih dulu"
+                            : "Pilih aktivitas pendahulu..."}
+                        </option>
+                        {availablePredecessors.map((p) => (
+                          <option key={p.tempId} value={p.tempId}>
+                            #{p.orderNumber} {p.title} ({formatDateIndo(p.startDate)} – {formatDateIndo(p.deadline)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label
+                        className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
+                        title="Positif = jeda hari kerja (lag), Negatif = overlap (lead)"
+                      >
+                        Lag / Lead (Hari)
+                      </label>
+                      <input
+                        type="number"
+                        min={-60}
+                        max={120}
+                        disabled={actDependencyType === "MANUAL"}
+                        value={actLagDays}
+                        onChange={(e) =>
+                          setActLagDays(Math.round(Number(e.target.value) || 0))
+                        }
+                        className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {actDependencyType !== "MANUAL" && selectedPredecessor ? (
+                      <>
+                        <span className="font-mono font-semibold text-indigo-700">
+                          {actDependencyType} ← #{selectedPredecessor.orderNumber}{" "}
+                          {selectedPredecessor.title}
+                        </span>{" "}
+                        ({formatDateIndo(selectedPredecessor.startDate)} –{" "}
+                        {formatDateIndo(selectedPredecessor.deadline)}) · Mulai{" "}
+                        <strong className="text-slate-700">
+                          {formatDateIndo(actStart)}
+                        </strong>{" "}
+                        → Selesai{" "}
+                        <strong className="text-slate-700">
+                          {formatDateIndo(actDeadline)}
+                        </strong>
+                        {actLagDays !== 0 && (
+                          <span className="font-mono">
+                            {" "}
+                            (lag {actLagDays > 0 ? `+${actLagDays}` : actLagDays} hari kerja)
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span>{DEPENDENCY_TYPE_DESCRIPTIONS[actDependencyType]}</span>
+                    )}
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -1153,11 +1404,17 @@ export function NewProjectWizard({
                   <div className="sm:col-span-3">
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
                       Mulai
+                      {actDependencyType !== "MANUAL" && (
+                        <span className="ml-1 text-[9px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1 py-0.5 rounded">
+                          Otomatis
+                        </span>
+                      )}
                     </label>
                     <input
                       type="date"
-                      min={config.startDate}
-                      max={config.endDate}
+                      readOnly={actDependencyType !== "MANUAL"}
+                      min={actDependencyType === "MANUAL" ? config.startDate : undefined}
+                      max={actDependencyType === "MANUAL" ? config.endDate : undefined}
                       value={actStart}
                       onChange={(e) => {
                         const nextStart = e.target.value;
@@ -1171,7 +1428,11 @@ export function NewProjectWizard({
                           setActDeadline(computedEnd);
                         }
                       }}
-                      className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      className={`w-full px-2.5 py-2 text-xs font-mono border rounded-lg focus:outline-none ${
+                        actDependencyType !== "MANUAL"
+                          ? "bg-blue-50/60 border-blue-200 text-blue-950"
+                          : "bg-white border-slate-300 focus:border-blue-600"
+                      }`}
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -1192,7 +1453,7 @@ export function NewProjectWizard({
                           ? Math.max(1, Math.min(365, Math.round(raw)))
                           : 1;
                         setActDurationDays(safeDays);
-                        if (actStart) {
+                        if (actDependencyType === "MANUAL" && actStart) {
                           setActDeadline(
                             addWorkdaysSkippingHolidays(
                               actStart,
@@ -1208,11 +1469,21 @@ export function NewProjectWizard({
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
                       Target Selesai
+                      {actDependencyType !== "MANUAL" && (
+                        <span className="ml-1 text-[9px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1 py-0.5 rounded">
+                          Otomatis
+                        </span>
+                      )}
                     </label>
                     <input
                       type="date"
-                      min={actStart || config.startDate}
-                      max={config.endDate}
+                      readOnly={actDependencyType !== "MANUAL"}
+                      min={
+                        actDependencyType === "MANUAL"
+                          ? actStart || config.startDate
+                          : undefined
+                      }
+                      max={actDependencyType === "MANUAL" ? config.endDate : undefined}
                       value={actDeadline}
                       onChange={(e) => {
                         const nextEnd = e.target.value;
@@ -1240,7 +1511,11 @@ export function NewProjectWizard({
                           setActDurationDays(Math.max(1, computedDays));
                         }
                       }}
-                      className="w-full px-2.5 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      className={`w-full px-2.5 py-2 text-xs font-mono border rounded-lg focus:outline-none ${
+                        actDependencyType !== "MANUAL"
+                          ? "bg-blue-50/60 border-blue-200 text-blue-950"
+                          : "bg-white border-slate-300 focus:border-blue-600"
+                      }`}
                     />
                   </div>
                   <div className="sm:col-span-3 flex gap-2">
@@ -1336,8 +1611,33 @@ export function NewProjectWizard({
                           <span>·</span>
                           <span>PIC: {item.pic}</span>
                         </div>
-                        <div className="text-xs font-semibold text-slate-900 truncate mt-0.5">
-                          {item.title}
+                        <div className="text-xs font-semibold text-slate-900 truncate mt-0.5 flex items-center gap-2">
+                          <span className="truncate">{item.title}</span>
+                          {(() => {
+                            const predIndex = item.predecessorTempId
+                              ? draftActivities.findIndex(
+                                  (d) => d.tempId === item.predecessorTempId
+                                )
+                              : -1;
+                            const depBadge = formatDependencyBadge(
+                              item.dependencyType,
+                              predIndex >= 0 ? `#${predIndex + 1}` : undefined,
+                              item.dependencyLagDays
+                            );
+                            if (depBadge) {
+                              return (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded shrink-0">
+                                  <Link2 className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <span>{depBadge}</span>
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="text-[10px] font-medium text-slate-400 shrink-0">
+                                Manual
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

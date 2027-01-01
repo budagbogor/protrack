@@ -5,6 +5,7 @@ import {
   Edit3,
   Eye,
   Filter,
+  Link2,
   Lock,
   MessageSquare,
   Plus,
@@ -32,6 +33,7 @@ import {
   getYearMonth,
 } from "../utils/trackerAnalytics";
 import { PriorityText, StatusIndicator } from "./StatusBadge";
+import { formatDependencyBadge } from "../utils/taskDependencies";
 
 interface ActionPlanTrackerProps {
   tasks: ActionTask[];
@@ -466,6 +468,33 @@ export function ActionPlanTracker({
                         <div className="font-medium text-slate-900 mt-1 leading-snug">
                           {task.title}
                         </div>
+                        {(() => {
+                          if (
+                            !task.dependencyType ||
+                            task.dependencyType === "MANUAL" ||
+                            !task.predecessorId
+                          ) {
+                            return null;
+                          }
+                          const predTask = tasks.find((t) => t.id === task.predecessorId);
+                          const badge = formatDependencyBadge(
+                            task.dependencyType,
+                            predTask ? `${predTask.id} · ${predTask.title}` : task.predecessorId,
+                            task.dependencyLagDays
+                          );
+                          if (!badge) return null;
+                          return (
+                            <div className="mt-1">
+                              <span
+                                title={predTask ? `Pendahulu: ${predTask.title}` : undefined}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 rounded max-w-full truncate"
+                              >
+                                <Link2 className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                                <span className="truncate">{badge}</span>
+                              </span>
+                            </div>
+                          );
+                        })()}
                         <p className="text-xs text-slate-500 mt-1 line-clamp-1">
                           {task.lastUpdateNote}
                         </p>

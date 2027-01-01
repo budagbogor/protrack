@@ -62,6 +62,7 @@ const UserGuide = lazy(() =>
   import("./components/UserGuide").then((m) => ({ default: m.UserGuide }))
 );
 import { authClient, getAccessToken } from "./lib/neonAuth";
+import { recalculateDependentTasks } from "./utils/taskDependencies";
 import {
   fetchSealedLiveQuery,
   realtimeClient,
@@ -761,34 +762,37 @@ export default function App() {
       .slice(0, 5)}`;
 
     setTasks((prev) =>
-      prev.map((t) => {
-        if (t.id !== taskId) return t;
-        const newLog = {
-          id: `log-${Date.now()}`,
-          timestamp: nowStamp,
-          updatedBy: payload.updatedBy,
-          previousProgress: t.progress,
-          newProgress: payload.progress,
-          status: payload.status,
-          note: payload.note,
-        };
-        const nextStart = payload.startDate || t.startDate;
-        const nextDeadline = payload.deadline || t.deadline;
-        return {
-          ...t,
-          progress: payload.progress,
-          status: payload.status,
-          startDate: nextStart,
-          deadline: nextDeadline,
-          baselineStartDate: t.baselineStartDate || t.startDate,
-          baselineDeadline: t.baselineDeadline || t.deadline,
-          lastUpdateNote: payload.note,
-          blockerNote: payload.blockerNote || undefined,
-          lastUpdatedBy: payload.updatedBy,
-          lastUpdatedAt: nowStamp,
-          logs: [newLog, ...t.logs],
-        };
-      })
+      recalculateDependentTasks(
+        prev.map((t) => {
+          if (t.id !== taskId) return t;
+          const newLog = {
+            id: `log-${Date.now()}`,
+            timestamp: nowStamp,
+            updatedBy: payload.updatedBy,
+            previousProgress: t.progress,
+            newProgress: payload.progress,
+            status: payload.status,
+            note: payload.note,
+          };
+          const nextStart = payload.startDate || t.startDate;
+          const nextDeadline = payload.deadline || t.deadline;
+          return {
+            ...t,
+            progress: payload.progress,
+            status: payload.status,
+            startDate: nextStart,
+            deadline: nextDeadline,
+            baselineStartDate: t.baselineStartDate || t.startDate,
+            baselineDeadline: t.baselineDeadline || t.deadline,
+            lastUpdateNote: payload.note,
+            blockerNote: payload.blockerNote || undefined,
+            lastUpdatedBy: payload.updatedBy,
+            lastUpdatedAt: nowStamp,
+            logs: [newLog, ...t.logs],
+          };
+        }),
+        projectConfig.workdays
+      )
     );
     setUpdatingTask(null);
     showToast(`Realisasi & jadwal ${taskId} diperbarui (${payload.progress}%).`);
@@ -990,14 +994,17 @@ export default function App() {
 
     if (existingId) {
       setTasks((prev) =>
-        prev.map((t) =>
-          t.id === existingId
-            ? {
-                ...t,
-                ...data,
-                lastUpdatedAt: nowStamp,
-              }
-            : t
+        recalculateDependentTasks(
+          prev.map((t) =>
+            t.id === existingId
+              ? {
+                  ...t,
+                  ...data,
+                  lastUpdatedAt: nowStamp,
+                }
+              : t
+          ),
+          projectConfig.workdays
         )
       );
       showToast(`Rencana kerja ${existingId} diperbarui.`);
@@ -1013,7 +1020,9 @@ export default function App() {
         lastUpdatedAt: nowStamp,
         logs: [],
       };
-      setTasks((prev) => [newTask, ...prev]);
+      setTasks((prev) =>
+        recalculateDependentTasks([newTask, ...prev], projectConfig.workdays)
+      );
       showToast(`Rencana kerja baru ditambahkan (${newId}).`);
     }
     setTaskFormOpen(false);
@@ -1023,7 +1032,12 @@ export default function App() {
   const handleDeleteTask = (taskId: string) => {
     const deletedTask = tasks.find((t) => t.id === taskId);
     const deletedIndex = tasks.findIndex((t) => t.id === taskId);
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    setTasks((prev) =>
+      recalculateDependentTasks(
+        prev.filter((t) => t.id !== taskId),
+        projectConfig.workdays
+      )
+    );
     if (deletedTask) {
       showToast(`Rencana kerja ${taskId} dihapus.`, "success", () => {
         setTasks((prev) => {
@@ -1891,6 +1905,7 @@ export default function App() {
       <TaskFormModal
         isOpen={taskFormOpen}
         editingTask={editingTask}
+        existingTasks={tasks}
         departments={departments}
         teamMembers={teamMembers}
         defaultDepartment={

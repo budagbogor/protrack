@@ -11,6 +11,32 @@ export type TaskStatus =
 
 export type TaskPriority = "Kritis" | "Tinggi" | "Sedang" | "Rendah";
 
+export type TaskDependencyType = "MANUAL" | "FS" | "SS" | "FF" | "SF";
+
+export const DEPENDENCY_TYPE_OPTIONS: TaskDependencyType[] = [
+  "MANUAL",
+  "FS",
+  "SS",
+  "FF",
+  "SF",
+];
+
+export const DEPENDENCY_TYPE_LABELS: Record<TaskDependencyType, string> = {
+  MANUAL: "Manual (Tanpa Ketergantungan)",
+  FS: "Finish-to-Start (FS)",
+  SS: "Start-to-Start (SS)",
+  FF: "Finish-to-Finish (FF)",
+  SF: "Start-to-Finish (SF)",
+};
+
+export const DEPENDENCY_TYPE_DESCRIPTIONS: Record<TaskDependencyType, string> = {
+  MANUAL: "Tanggal mulai dan selesai diatur bebas secara manual.",
+  FS: "Aktivitas ini baru mulai setelah aktivitas pendahulu selesai.",
+  SS: "Aktivitas ini mulai bersamaan dengan mulainya aktivitas pendahulu.",
+  FF: "Aktivitas ini selesai bersamaan dengan selesainya aktivitas pendahulu.",
+  SF: "Aktivitas ini selesai saat aktivitas pendahulu mulai berjalan.",
+};
+
 export type PmbokPhase =
   | "Inisiasi"
   | "Perencanaan"
@@ -117,6 +143,9 @@ export interface ActionTask {
   deadline: string; // YYYY-MM-DD
   baselineStartDate?: string; // YYYY-MM-DD
   baselineDeadline?: string; // YYYY-MM-DD
+  dependencyType?: TaskDependencyType;
+  predecessorId?: string;
+  dependencyLagDays?: number;
   progress: number; // 0 - 100
   status: TaskStatus;
   priority: TaskPriority;

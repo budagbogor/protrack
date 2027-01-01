@@ -135,6 +135,98 @@ export function countWorkdaysExcludingHolidays(
   return count;
 }
 
+export function nextWorkingDaySkippingHolidays(
+  dateStr: string,
+  mode: WorkdaysMode
+): string {
+  if (!isValidIsoDate(dateStr) || mode === "all-days") return dateStr;
+  let cursor = dateStr;
+  let safety = 0;
+  while (isNonWorkingDay(cursor, mode) && safety < 5000) {
+    cursor = addDaysToDate(cursor, 1);
+    safety++;
+  }
+  return cursor;
+}
+
+export function prevWorkingDaySkippingHolidays(
+  dateStr: string,
+  mode: WorkdaysMode
+): string {
+  if (!isValidIsoDate(dateStr) || mode === "all-days") return dateStr;
+  let cursor = dateStr;
+  let safety = 0;
+  while (isNonWorkingDay(cursor, mode) && safety < 5000) {
+    cursor = addDaysToDate(cursor, -1);
+    safety++;
+  }
+  return cursor;
+}
+
+/**
+ * Menggeser tanggal maju (`deltaWorkdays > 0`) atau mundur (`deltaWorkdays < 0`)
+ * sejumlah hari kerja melewati akhir pekan dan hari libur nasional.
+ * Jika `deltaWorkdays === 0`, tanggal disesuaikan ke hari kerja terdekat (maju).
+ */
+export function shiftWorkdaysSkippingHolidays(
+  dateStr: string,
+  deltaWorkdays: number,
+  mode: WorkdaysMode
+): string {
+  if (!isValidIsoDate(dateStr)) return dateStr;
+  const delta = Math.round(deltaWorkdays);
+  if (mode === "all-days") {
+    return addDaysToDate(dateStr, delta);
+  }
+  if (delta === 0) {
+    return nextWorkingDaySkippingHolidays(dateStr, mode);
+  }
+  const step = delta > 0 ? 1 : -1;
+  const target = Math.min(3650, Math.abs(delta));
+  let cursor = dateStr;
+  let moved = 0;
+  let safety = 0;
+  while (moved < target && safety < 5000) {
+    cursor = addDaysToDate(cursor, step);
+    if (!isNonWorkingDay(cursor, mode)) {
+      moved++;
+    }
+    safety++;
+  }
+  return cursor;
+}
+
+/**
+ * Kebalikan inklusif dari `addWorkdaysSkippingHolidays`: menghitung tanggal mulai
+ * agar rentang mencakup tepat `durationDays` hari kerja dan berakhir pada `endDate`.
+ */
+export function subtractWorkdaysSkippingHolidays(
+  endDate: string,
+  durationDays: number,
+  mode: WorkdaysMode
+): string {
+  if (!isValidIsoDate(endDate)) return endDate;
+  const targetCount = Math.max(1, Math.min(3650, Math.round(durationDays)));
+  if (mode === "all-days") {
+    return addDaysToDate(endDate, -(targetCount - 1));
+  }
+
+  let cursor = endDate;
+  let counted = 0;
+  let safety = 0;
+  while (counted < targetCount && safety < 5000) {
+    if (!isNonWorkingDay(cursor, mode)) {
+      counted++;
+      if (counted === targetCount) {
+        return cursor;
+      }
+    }
+    cursor = addDaysToDate(cursor, -1);
+    safety++;
+  }
+  return cursor;
+}
+
 export function getHolidaysInRange(
   startDate: string,
   endDate: string,
