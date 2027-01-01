@@ -83,6 +83,7 @@ export interface ProjectConfig {
   projectLeadContact: string;
   sponsorName: string;
   projectType?: string;
+  whatsappGroupId?: string;
   baselineLockedAt?: string;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD

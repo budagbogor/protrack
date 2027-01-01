@@ -7,6 +7,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { createNeonRouter } from "./server/neonRoutes";
 import {
+  buildProjectIntelligence,
+  recordAgentReminderSent,
+} from "./server/agentIntelligence";
+import {
   formatEnhancedTaskLine,
   runAutopilotCycle,
   type EnhancedCommentPayload,
@@ -21,6 +25,17 @@ import {
   recordEmailDispatchLog,
   sendResendEmail,
 } from "./server/emailService";
+import {
+  computeWhatsappFingerprint,
+  fetchFonnteGroups,
+  formatWhatsappReminderMessage,
+  getRecentWhatsappLogs,
+  getWhatsappConfigStatus,
+  hasSentWhatsappFingerprint,
+  normalizeWhatsappTarget,
+  recordWhatsappDispatchLog,
+  sendFonnteMessage,
+} from "./server/whatsappService";
 import {
   clearAiVault,
   fetchProviderModels,
@@ -95,6 +110,7 @@ interface ActionTaskPayload {
   status: string;
   priority: string;
   lastUpdateNote: string;
+  lastUpdatedAt?: string;
   blockerNote?: string;
   comments?: EnhancedCommentPayload[];
 }
@@ -148,6 +164,7 @@ function sanitizeTaskList(raw: unknown): ActionTaskPayload[] {
       status: sanitizeText(t.status || "Not Started", 40),
       priority: sanitizeText(t.priority || "Sedang", 30),
       lastUpdateNote: sanitizeText(t.lastUpdateNote || "-", 400),
+      lastUpdatedAt: t.lastUpdatedAt ? sanitizeText(t.lastUpdatedAt, 40) : undefined,
       blockerNote: t.blockerNote ? sanitizeText(t.blockerNote, 400) : undefined,
       comments: Array.isArray(t.comments)
         ? t.comments.slice(-3).map((c) => {
@@ -346,31 +363,73 @@ async function startServer() {
   // Autonomous AI Project Manager Agent endpoint (AI-powered with rule-based fallback)
   app.post("/api/ai/agent-manage", aiRateLimiter, async (req, res) => {
     const {
+      projectId,
       simulatedDate,
       activeDepartment,
       tasks: rawTasks,
       diagnostics,
       projectConfig,
+      teamMembers: rawMembers,
     } = (req.body || {}) as {
+      projectId?: string;
       simulatedDate?: string;
       activeDepartment?: string;
       tasks?: unknown;
       diagnostics?: DiagnosticBucketsPayload;
       projectConfig?: ProjectConfigPayload;
+      teamMembers?: unknown;
     };
 
+    const safeProjectId = sanitizeText(projectId || "active-project", 100);
     const safeSimDate = ISO_DATE_RE.test(String(simulatedDate || ""))
       ? String(simulatedDate)
       : new Date().toISOString().slice(0, 10);
     const tasks = sanitizeTaskList(rawTasks);
+    const cleanMembers = Array.isArray(rawMembers)
+      ? rawMembers.slice(0, 200).map((m) => {
+          const item = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
+          return {
+            id: sanitizeText(item.id || "", 60),
+            name: sanitizeText(item.name || "", 120),
+            role: sanitizeText(item.role || "PIC Proyek", 80),
+            department: sanitizeText(item.department || "Umum", 80),
+            capacityPct: Number.isFinite(Number(item.capacityPct))
+              ? Number(item.capacityPct)
+              : 100,
+          };
+        })
+      : [];
     const safeDiagnostics = {
       missedStart: sanitizeTaskList(diagnostics?.missedStart),
       behindSchedule: sanitizeTaskList(diagnostics?.behindSchedule),
       dueSoonOrOverdue: sanitizeTaskList(diagnostics?.dueSoonOrOverdue),
       shouldBeDone: sanitizeTaskList(diagnostics?.shouldBeDone),
     };
-    const { projTitle, projLead, projStart, projEnd, projGoLive } =
+    const { projTitle, projLead, projStart, projEnd, projGoLive, dueDays } =
       extractProjectContext(projectConfig);
+
+    const intelligence = await buildProjectIntelligence(
+      safeProjectId,
+      tasks,
+      cleanMembers,
+      safeSimDate,
+      {
+        goLiveDate: projGoLive,
+        dueSoonDays: dueDays,
+      }
+    );
+    const publicIntelligence = {
+      goLiveForecast: intelligence.goLiveForecast,
+      workloadSummary: intelligence.workloadSummary,
+      overloadedMembers: intelligence.overloadedMembers,
+      reallocationSuggestions: intelligence.reallocationSuggestions,
+      staleTasks: intelligence.staleTasks,
+      escalations: intelligence.escalations,
+    };
+    const escalationByTaskId = new Map<string, 1 | 2 | 3>();
+    for (const e of intelligence.escalations) {
+      escalationByTaskId.set(e.taskId, e.escalationLevel);
+    }
 
     // Deterministic rule-based baseline so Agent warnings & push messages work even before AI key setup
     const buildRuleBasedResponse = () => {
@@ -429,13 +488,30 @@ async function startServer() {
         const hasCritical = items.some((it) =>
           safeDiagnostics.dueSoonOrOverdue.some((d) => d.id === it.id)
         );
+        const maxEscalation = items.reduce<1 | 2 | 3>((acc, it) => {
+          const lv = escalationByTaskId.get(it.id) || 1;
+          return lv > acc ? lv : acc;
+        }, 1);
+        const prefix =
+          maxEscalation === 3
+            ? "[ESKALASI L3] "
+            : maxEscalation === 2
+            ? "[PERINGATAN L2] "
+            : "";
         return {
           recipientName: recipientName || "Tim",
           department: department || "Umum",
-          urgency: (hasCritical ? "Tinggi" : "Sedang") as "Tinggi" | "Sedang" | "Rendah",
+          urgency: (hasCritical || maxEscalation === 3 ? "Tinggi" : "Sedang") as "Tinggi" | "Sedang" | "Rendah",
+          escalationLevel: maxEscalation,
           taskIds: items.map((it) => it.id),
-          title: `Reminder ${projTitle}: ${items.length} aktivitas perlu pembaruan`,
-          message: `Halo ${recipientName}, mohon pembaruan status segera di ${projTitle} per ${safeSimDate} untuk tugas berikut:\n${items
+          title: `${prefix}Reminder ${projTitle}: ${items.length} aktivitas perlu pembaruan`,
+          message: `Halo ${recipientName}, ${
+            maxEscalation === 3
+              ? "mohon tindakan eskalasi segera hari ini"
+              : maxEscalation === 2
+              ? "mohon perhatian tegas (terdeteksi stagnan / sudah pernah diingatkan)"
+              : `mohon pembaruan status segera di ${projTitle} per ${safeSimDate}`
+          } untuk tugas berikut:\n${items
             .map((it) => `- [${it.id}] ${it.title} (${it.progress}%, tenggat ${it.deadline})`)
             .join("\n")}\nMohon sampaikan kendala apabila memerlukan bantuan lintas divisi.`,
         };
@@ -443,7 +519,11 @@ async function startServer() {
 
       const criticalCount = warnings.filter((w) => w.severity === "critical").length;
       const healthStatus: "Sehat" | "Perlu Perhatian" | "Kritis" =
-        criticalCount > 0 ? "Kritis" : warnings.length > 0 ? "Perlu Perhatian" : "Sehat";
+        criticalCount > 0 || intelligence.goLiveForecast.riskLevel === "Kritis Mundur"
+          ? "Kritis"
+          : warnings.length > 0 || intelligence.goLiveForecast.riskLevel === "Berisiko Mundur"
+          ? "Perlu Perhatian"
+          : "Sehat";
 
       return {
         mode: "rule-based" as const,
@@ -451,22 +531,23 @@ async function startServer() {
         executiveSummary:
           tasks.length === 0
             ? `Proyek ${projTitle} belum memiliki rencana kerja. Tambahkan rencana kerja agar agen dapat memantau jadwal dan mengirim pengingat.`
-            : warnings.length === 0
-            ? `Seluruh ${tasks.length} aktivitas proyek ${projTitle} berada dalam pantauan normal per ${safeSimDate}.`
-            : `Ditemukan ${warnings.length} peringatan (${criticalCount} kritis) pada proyek ${projTitle} per ${safeSimDate} yang memerlukan tindak lanjut dari ${pushMessages.length} PIC.`,
+            : intelligence.goLiveForecast.summary,
         warnings: warnings.slice(0, 12),
         pushMessages,
         recommendations:
-          warnings.length > 0
+          warnings.length > 0 || intelligence.reallocationSuggestions.length > 0
             ? [
-                "Kirim push notifikasi & reminder WhatsApp kepada PIC yang memiliki tugas kritis/overdue hari ini.",
-                "Lakukan check-in 15 menit pada aktivitas yang belum dimulai melewati tanggal rencana mulai.",
-                "Evaluasi penyesuaian jadwal (dengan tetap menjaga baseline) jika ada kendala eksternal yang tak terhindarkan.",
+                ...intelligence.reallocationSuggestions
+                  .slice(0, 2)
+                  .map((r) => `Realokasi [${r.taskId}] ${r.taskTitle} dari ${r.fromPic} ke ${r.toPic} untuk menyeimbangkan beban kerja.`),
+                "Kirim push notifikasi & reminder kepada PIC yang memiliki tugas kritis/eskalasi L2-L3 hari ini.",
+                "Lakukan check-in singkat pada aktivitas yang stagnan >=5 hari tanpa pembaruan progres.",
               ]
             : [
                 "Pertahankan ritme pembaruan mingguan setiap PIC di sistem.",
                 "Kunci baseline jadwal bila semua rencana kerja sudah final.",
               ],
+        intelligence: publicIntelligence,
       };
     };
 
@@ -479,9 +560,11 @@ async function startServer() {
     try {
       const taskSummary = formatTasksForPrompt(tasks) || "- Belum ada rencana kerja.";
       const safeDept = sanitizeText(activeDepartment || "ALL", 80);
-      const systemInstruction = `Anda adalah Agen Manajer Proyek AI profesional untuk "${projTitle}" (PIC Utama: ${projLead}, periode ${projStart} s.d. ${projEnd}, Go-Live ${projGoLive}). Tugas Anda menganalisis detail proyek, mendeteksi risiko/warning, menyusun rekomendasi strategis, dan menyiapkan push message personal untuk setiap anggota tim/PIC. Gunakan Bahasa Indonesia korporat yang lugas tanpa emoji.`;
+      const systemInstruction = `Anda adalah Agen Manajer Proyek AI senior untuk "${projTitle}" (PIC Utama: ${projLead}, periode ${projStart} s.d. ${projEnd}, Go-Live ${projGoLive}). Tugas Anda menganalisis detail proyek, prediksi dampak Go-Live, aktivitas stagnan/eskalasi bertingkat (L1/L2/L3), beban kerja/overload tim & realokasi, menyusun rekomendasi strategis, dan menyiapkan push message personal untuk setiap PIC sesuai tingkat eskalasinya. Gunakan Bahasa Indonesia korporat yang lugas tanpa emoji.`;
       const prompt = `Tanggal Acuan: ${safeSimDate}
 Cakupan: ${safeDept === "ALL" ? "Semua Departemen" : safeDept}
+
+${intelligence.promptContextBlock}
 
 Data Tugas:
 ${taskSummary}
@@ -495,9 +578,9 @@ Diagnostik Sistem:
 Kembalikan JSON valid persis dengan struktur:
 {
   "healthStatus": "Sehat" | "Perlu Perhatian" | "Kritis",
-  "executiveSummary": "ringkasan 2-3 kalimat",
+  "executiveSummary": "ringkasan 2-3 kalimat mencakup prediksi Go-Live & eskalasi",
   "warnings": [{ "severity": "critical" | "warning" | "info", "title": "...", "detail": "...", "department": "...", "pic": "...", "taskIds": ["..."] }],
-  "pushMessages": [{ "recipientName": "...", "department": "...", "urgency": "Tinggi" | "Sedang" | "Rendah", "taskIds": ["..."], "title": "...", "message": "pesan sopan & tegas siap kirim" }],
+  "pushMessages": [{ "recipientName": "...", "department": "...", "urgency": "Tinggi" | "Sedang" | "Rendah", "escalationLevel": 1 | 2 | 3, "taskIds": ["..."], "title": "...", "message": "pesan sopan & tegas siap kirim sesuai level eskalasi" }],
   "recommendations": ["rekomendasi 1", "rekomendasi 2", "rekomendasi 3"]
 }`;
 
@@ -522,6 +605,7 @@ Kembalikan JSON valid persis dengan struktur:
         warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
         pushMessages: Array.isArray(parsed.pushMessages) ? parsed.pushMessages : [],
         recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+        intelligence: publicIntelligence,
       });
     } catch (err) {
       console.error("[AI Agent Manage Error]", err);
@@ -897,6 +981,7 @@ ${taskSummary}`;
       res.status(sendRes.statusCode || 400).json({ error: sendRes.error || "Gagal mengirim email." });
       return;
     }
+    await recordAgentReminderSent(projectId, taskIds);
     res.json({ ok: true, skipped: false, messageId: sendRes.messageId || null });
   });
 
@@ -996,6 +1081,7 @@ ${taskSummary}`;
 
       if (sendRes.ok) {
         sent += 1;
+        await recordAgentReminderSent(projectId, taskIds);
         results.push({ recipientName, email: recipientEmail, status: "sent" });
       } else {
         failed += 1;
@@ -1025,6 +1111,273 @@ ${taskSummary}`;
       forceBypassAntiSpam,
     });
     res.status(result.ok ? 200 : 500).json(result);
+  });
+
+  // WhatsApp Otomatis (Fonnte) routes
+  app.get("/api/whatsapp/status", async (_req, res) => {
+    const recentLogs = await getRecentWhatsappLogs(15);
+    res.json({
+      config: getWhatsappConfigStatus(),
+      recentLogs,
+    });
+  });
+
+  app.post("/api/whatsapp/groups", aiRateLimiter, async (_req, res) => {
+    const result = await fetchFonnteGroups();
+    res.status(result.ok ? 200 : result.statusCode || 400).json(result);
+  });
+
+  app.post("/api/whatsapp/test", aiRateLimiter, async (req, res) => {
+    const rawTarget = sanitizeText(req.body?.target || "", 60);
+    const normalized = normalizeWhatsappTarget(rawTarget);
+    if (!normalized.ok) {
+      res.status(400).json({
+        error: "Nomor WhatsApp atau ID Grup tidak valid. Gunakan format 62812... / 0812... atau ID Grup ...@g.us.",
+      });
+      return;
+    }
+
+    const message = formatWhatsappReminderMessage({
+      projectTitle: "Uji Koneksi Sistem",
+      recipientName: normalized.targetType === "group" ? "Grup WhatsApp" : normalized.target,
+      urgency: "Info",
+      title: "Koneksi WhatsApp Fonnte Berhasil",
+      message:
+        "Pesan ini dikirim otomatis dari server LaunchTrack untuk memverifikasi koneksi Fonnte.\n\nSistem kini siap mengirimkan pengingat proyek ke PIC dan Grup WhatsApp Anda.",
+      isGroupDigest: normalized.targetType === "group",
+    });
+
+    const sendRes = await sendFonnteMessage({
+      target: normalized.target,
+      message,
+    });
+
+    const fp = computeWhatsappFingerprint({
+      projectId: "system-test",
+      recipientTarget: normalized.target,
+      urgency: "info",
+      taskIds: [`test-${Date.now()}`],
+      dateIso: getTodayIsoLocal(),
+      scopeTag: "test",
+    });
+
+    await recordWhatsappDispatchLog({
+      projectId: "system-test",
+      projectTitle: "Uji Koneksi Sistem",
+      recipientName: normalized.target,
+      recipientTarget: normalized.target,
+      targetType: normalized.targetType,
+      department: "Sistem",
+      urgency: "Info",
+      taskIds: [],
+      fingerprint: fp,
+      triggerMode: "test",
+      status: sendRes.ok ? "sent" : "failed",
+      providerMessageId: sendRes.messageId ?? null,
+      errorMessage: sendRes.error ?? null,
+    });
+
+    if (!sendRes.ok) {
+      res.status(sendRes.statusCode || 400).json({ error: sendRes.error || "Gagal mengirim pesan WA tes." });
+      return;
+    }
+    res.json({
+      ok: true,
+      messageId: sendRes.messageId || null,
+      target: normalized.target,
+      targetType: normalized.targetType,
+    });
+  });
+
+  app.post("/api/whatsapp/send", aiRateLimiter, async (req, res) => {
+    const projectId = sanitizeText(req.body?.projectId || "active-project", 100);
+    const projectTitle = sanitizeText(req.body?.projectTitle || "LaunchTrack", 140);
+    const recipientName = sanitizeText(req.body?.recipientName || "PIC", 120);
+    const rawTarget = sanitizeText(req.body?.target || "", 60);
+    const department = sanitizeText(req.body?.department || "", 80);
+    const title = sanitizeText(req.body?.title || `Pengingat ${projectTitle}`, 180);
+    const message = sanitizeText(req.body?.message || "", 3500);
+    const rawUrgency = String(req.body?.urgency || "Sedang");
+    const urgency: "Tinggi" | "Sedang" | "Rendah" =
+      rawUrgency === "Tinggi" || rawUrgency === "Rendah" ? rawUrgency : "Sedang";
+    const taskIds = Array.isArray(req.body?.taskIds)
+      ? req.body.taskIds.map((id: unknown) => sanitizeText(id, 40)).filter(Boolean).slice(0, 30)
+      : [];
+    const force = req.body?.force !== false;
+
+    const normalized = normalizeWhatsappTarget(rawTarget);
+    if (!normalized.ok) {
+      res.status(400).json({
+        error: `Nomor WhatsApp "${recipientName}" belum valid. Perbarui di menu Member Proyek.`,
+      });
+      return;
+    }
+    if (!message) {
+      res.status(400).json({ error: "Isi pesan WhatsApp wajib tersedia." });
+      return;
+    }
+
+    const fp = computeWhatsappFingerprint({
+      projectId,
+      recipientTarget: normalized.target,
+      urgency,
+      taskIds,
+      dateIso: getTodayIsoLocal(),
+      scopeTag: normalized.targetType === "group" ? "wa-group" : "pic",
+    });
+
+    if (!force && (await hasSentWhatsappFingerprint(fp))) {
+      res.json({ ok: true, skipped: true, reason: "Sudah terkirim hari ini (proteksi anti-spam)." });
+      return;
+    }
+
+    const formatted = formatWhatsappReminderMessage({
+      projectTitle,
+      recipientName,
+      department,
+      urgency,
+      title,
+      message,
+      taskIds,
+      isGroupDigest: normalized.targetType === "group",
+    });
+
+    const sendRes = await sendFonnteMessage({
+      target: normalized.target,
+      message: formatted,
+    });
+
+    await recordWhatsappDispatchLog({
+      projectId,
+      projectTitle,
+      recipientName,
+      recipientTarget: normalized.target,
+      targetType: normalized.targetType,
+      department,
+      urgency,
+      taskIds,
+      fingerprint: fp,
+      triggerMode: "manual",
+      status: sendRes.ok ? "sent" : "failed",
+      providerMessageId: sendRes.messageId ?? null,
+      errorMessage: sendRes.error ?? null,
+    });
+
+    if (!sendRes.ok) {
+      res.status(sendRes.statusCode || 400).json({ error: sendRes.error || "Gagal mengirim WhatsApp." });
+      return;
+    }
+    await recordAgentReminderSent(projectId, taskIds);
+    res.json({ ok: true, skipped: false, messageId: sendRes.messageId || null });
+  });
+
+  app.post("/api/whatsapp/send-batch", aiRateLimiter, async (req, res) => {
+    const projectId = sanitizeText(req.body?.projectId || "active-project", 100);
+    const projectTitle = sanitizeText(req.body?.projectTitle || "LaunchTrack", 140);
+    const force = Boolean(req.body?.force);
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 50) : [];
+
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: "Daftar penerima WhatsApp kosong." });
+      return;
+    }
+
+    const dateIso = getTodayIsoLocal();
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    const missingPhone: string[] = [];
+    const results: Array<{
+      recipientName: string;
+      target: string | null;
+      status: "sent" | "skipped" | "failed" | "missing_phone";
+      error?: string;
+    }> = [];
+
+    for (const raw of rawItems) {
+      const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const recipientName = sanitizeText(item.recipientName || "PIC", 120);
+      const rawPhone = sanitizeText(item.target || "", 60);
+      const department = sanitizeText(item.department || "", 80);
+      const title = sanitizeText(item.title || `Pengingat ${projectTitle}`, 180);
+      const message = sanitizeText(item.message || "", 3500);
+      const rawUrgency = String(item.urgency || "Sedang");
+      const urgency: "Tinggi" | "Sedang" | "Rendah" =
+        rawUrgency === "Tinggi" || rawUrgency === "Rendah" ? rawUrgency : "Sedang";
+      const taskIds = Array.isArray(item.taskIds)
+        ? item.taskIds.map((id: unknown) => sanitizeText(id, 40)).filter(Boolean).slice(0, 30)
+        : [];
+
+      const normalized = normalizeWhatsappTarget(rawPhone);
+      if (!normalized.ok) {
+        missingPhone.push(recipientName);
+        results.push({ recipientName, target: null, status: "missing_phone" });
+        continue;
+      }
+
+      const fp = computeWhatsappFingerprint({
+        projectId,
+        recipientTarget: normalized.target,
+        urgency,
+        taskIds,
+        dateIso,
+        scopeTag: "pic",
+      });
+
+      if (!force && (await hasSentWhatsappFingerprint(fp))) {
+        skipped += 1;
+        results.push({ recipientName, target: normalized.target, status: "skipped" });
+        continue;
+      }
+
+      const formatted = formatWhatsappReminderMessage({
+        projectTitle,
+        recipientName,
+        department,
+        urgency,
+        title,
+        message,
+        taskIds,
+      });
+
+      const sendRes = await sendFonnteMessage({
+        target: normalized.target,
+        message: formatted,
+        delay: "2-5",
+      });
+
+      await recordWhatsappDispatchLog({
+        projectId,
+        projectTitle,
+        recipientName,
+        recipientTarget: normalized.target,
+        targetType: normalized.targetType,
+        department,
+        urgency,
+        taskIds,
+        fingerprint: fp,
+        triggerMode: "batch",
+        status: sendRes.ok ? "sent" : "failed",
+        providerMessageId: sendRes.messageId ?? null,
+        errorMessage: sendRes.error ?? null,
+      });
+
+      if (sendRes.ok) {
+        sent += 1;
+        await recordAgentReminderSent(projectId, taskIds);
+        results.push({ recipientName, target: normalized.target, status: "sent" });
+      } else {
+        failed += 1;
+        results.push({
+          recipientName,
+          target: normalized.target,
+          status: "failed",
+          error: sendRes.error,
+        });
+      }
+    }
+
+    res.json({ ok: failed === 0, sent, skipped, failed, missingPhone, results });
   });
 
   app.get("/api/autopilot/cron", async (req, res) => {
@@ -1077,8 +1430,9 @@ ${taskSummary}`;
   const server = app.listen(PORT, "0.0.0.0", () => {
     const ai = getAiConfigStatus();
     const emailCfg = getEmailConfigStatus();
+    const waCfg = getWhatsappConfigStatus();
     console.log(
-      `LaunchTrack server running on http://localhost:${PORT} (AI: ${ai.configured ? `${ai.providerLabel} / ${ai.model}` : "belum dikonfigurasi"} | Resend: ${emailCfg.configured ? `siap (${emailCfg.fromAddress})` : "belum dikonfigurasi"} | Autopilot: ${emailCfg.autopilotEnabled ? `aktif @${emailCfg.autopilotSendHour}:00` : "nonaktif"})`
+      `LaunchTrack server running on http://localhost:${PORT} (AI: ${ai.configured ? `${ai.providerLabel} / ${ai.model}` : "belum dikonfigurasi"} | Resend: ${emailCfg.configured ? `siap (${emailCfg.fromAddress})` : "belum dikonfigurasi"} | Fonnte: ${waCfg.configured ? "siap" : "belum dikonfigurasi"} | Autopilot: ${emailCfg.autopilotEnabled ? `aktif @${emailCfg.autopilotSendHour}:00` : "nonaktif"})`
     );
 
     if (emailCfg.autopilotEnabled) {
@@ -1098,7 +1452,7 @@ ${taskSummary}`;
             forceBypassAntiSpam: false,
           });
           console.log(
-            `[Autopilot] Dipindai: ${result.projectsScanned} proyek, terkirim: ${result.emailsSent}, dilewati anti-spam: ${result.emailsSkipped}, gagal: ${result.emailsFailed}`
+            `[Autopilot] Dipindai: ${result.projectsScanned} proyek | Email: ${result.emailsSent} terkirim, ${result.emailsSkipped} skip, ${result.emailsFailed} gagal | WA: ${result.waSent} terkirim, ${result.waSkipped} skip, ${result.waFailed} gagal`
           );
         } catch (err) {
           console.error("[Autopilot] Gagal:", err instanceof Error ? err.message : err);

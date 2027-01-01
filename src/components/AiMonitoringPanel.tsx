@@ -45,9 +45,67 @@ interface AgentPushMessage {
   recipientName: string;
   department: string;
   urgency: "Tinggi" | "Sedang" | "Rendah";
+  escalationLevel?: 1 | 2 | 3;
   taskIds: string[];
   title: string;
   message: string;
+}
+
+interface GoLiveForecast {
+  targetGoLiveDate: string;
+  projectedGoLiveDate: string;
+  estimatedDelayDays: number;
+  riskLevel: "Tepat Waktu" | "Berisiko Mundur" | "Kritis Mundur";
+  actualPct: number;
+  expectedPct: number;
+  velocityRatio: number;
+  overdueCount: number;
+  slippedBaselineCount: number;
+  summary: string;
+}
+
+interface MemberWorkloadItem {
+  name: string;
+  department: string;
+  role: string;
+  capacityPct: number;
+  activeTaskCount: number;
+  criticalTaskCount: number;
+  utilizationPct: number;
+  status: "Overload" | "Optimal" | "Tersedia";
+}
+
+interface ReallocationSuggestion {
+  taskId: string;
+  taskTitle: string;
+  department: string;
+  fromPic: string;
+  toPic: string;
+  fromLoadPct: number;
+  toLoadPct: number;
+  reason: string;
+}
+
+interface StaleTaskAlert {
+  taskId: string;
+  title: string;
+  pic: string;
+  department: string;
+  progress: number;
+  deadline: string;
+  stagnantDays: number;
+  reminderCount: number;
+  escalationLevel: 1 | 2 | 3;
+  reason: string;
+}
+
+interface ProjectIntelligencePublic {
+  goLiveForecast: GoLiveForecast;
+  workloadSummary: MemberWorkloadItem[];
+  overloadedMembers: MemberWorkloadItem[];
+  reallocationSuggestions: ReallocationSuggestion[];
+  staleTasks: StaleTaskAlert[];
+  escalations: StaleTaskAlert[];
 }
 
 interface AgentManageResult {
@@ -60,6 +118,7 @@ interface AgentManageResult {
   pushMessages: AgentPushMessage[];
   recommendations: string[];
   warningNote?: string;
+  intelligence?: ProjectIntelligencePublic;
 }
 
 interface ReminderDraft {
@@ -110,6 +169,29 @@ interface EmailDispatchLogRow {
   createdAt: string;
 }
 
+interface PublicWhatsappConfigStatus {
+  configured: boolean;
+  provider: "fonnte";
+  countryCode: string;
+  defaultGroupConfigured: boolean;
+  defaultGroupMasked: string | null;
+}
+
+interface WhatsappDispatchLogRow {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  recipientName: string;
+  recipientTarget: string;
+  targetType: "personal" | "group";
+  department: string;
+  urgency: string;
+  triggerMode: "manual" | "batch" | "autopilot" | "test";
+  status: "sent" | "failed" | "skipped";
+  errorMessage: string | null;
+  createdAt: string;
+}
+
 interface AutopilotCycleSummary {
   ok: boolean;
   dryRun: boolean;
@@ -119,6 +201,11 @@ interface AutopilotCycleSummary {
   emailsSkipped: number;
   emailsFailed: number;
   missingEmailPics: string[];
+  waSent?: number;
+  waSkipped?: number;
+  waFailed?: number;
+  missingPhonePics?: string[];
+  waConfigured?: boolean;
   error?: string;
 }
 
@@ -132,6 +219,7 @@ interface AiMonitoringPanelProps {
   aiConfigStatus?: PublicAiConfigStatus | null;
   onOpenAiProviderModal?: () => void;
   onPushNotification?: (notif: Omit<TeamNotification, "id" | "createdAt" | "read">) => void;
+  onReassignTask?: (taskId: string, newPic: string) => void;
   onOpenUpdateModal: (task: ActionTask) => void;
 }
 
@@ -220,6 +308,7 @@ export function AiMonitoringPanel({
   aiConfigStatus,
   onOpenAiProviderModal,
   onPushNotification,
+  onReassignTask,
   onOpenUpdateModal,
 }: AiMonitoringPanelProps) {
   const scopedTasks = useMemo(
@@ -262,6 +351,18 @@ export function AiMonitoringPanel({
   const [isBatchEmailSending, setIsBatchEmailSending] = useState(false);
   const [isAutopilotRunning, setIsAutopilotRunning] = useState(false);
   const [autopilotSummary, setAutopilotSummary] = useState<AutopilotCycleSummary | null>(null);
+  const [waConfig, setWaConfig] = useState<PublicWhatsappConfigStatus | null>(null);
+  const [waLogs, setWaLogs] = useState<WhatsappDispatchLogRow[]>([]);
+  const [testWaTarget, setTestWaTarget] = useState("");
+  const [isTestingWa, setIsTestingWa] = useState(false);
+  const [waGroups, setWaGroups] = useState<Array<{ id: string; name: string }>>([]);
+  const [isFetchingGroups, setIsFetchingGroups] = useState(false);
+  const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
+  const [waSendingIdx, setWaSendingIdx] = useState<number | null>(null);
+  const [waSentIndices, setWaSentIndices] = useState<Record<number, boolean>>({});
+  const [isBatchWaSending, setIsBatchWaSending] = useState(false);
+  const [appliedReallocs, setAppliedReallocs] = useState<Record<string, boolean>>({});
+  const [logTab, setLogTab] = useState<"email" | "whatsapp">("email");
   const [auditText, setAuditText] = useState<string>("");
   const [nextActionsText, setNextActionsText] = useState<string>("");
   const [remindersData, setRemindersData] =
@@ -275,12 +376,23 @@ export function AiMonitoringPanel({
 
   const refreshEmailStatus = async () => {
     try {
-      const res = await fetch("/api/email/status");
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.config) setEmailConfig(data.config as PublicEmailConfigStatus);
-      if (Array.isArray(data?.recentLogs)) {
-        setEmailLogs(data.recentLogs as EmailDispatchLogRow[]);
+      const [emailRes, waRes] = await Promise.all([
+        fetch("/api/email/status").catch(() => null),
+        fetch("/api/whatsapp/status").catch(() => null),
+      ]);
+      if (emailRes?.ok) {
+        const data = await emailRes.json();
+        if (data?.config) setEmailConfig(data.config as PublicEmailConfigStatus);
+        if (Array.isArray(data?.recentLogs)) {
+          setEmailLogs(data.recentLogs as EmailDispatchLogRow[]);
+        }
+      }
+      if (waRes?.ok) {
+        const waData = await waRes.json();
+        if (waData?.config) setWaConfig(waData.config as PublicWhatsappConfigStatus);
+        if (Array.isArray(waData?.recentLogs)) {
+          setWaLogs(waData.recentLogs as WhatsappDispatchLogRow[]);
+        }
       }
     } catch {
       // Ignore transient network failure
@@ -310,12 +422,15 @@ export function AiMonitoringPanel({
     setErrorMsg(null);
     setPushedMsgNote(null);
     setEmailSentIndices({});
+    setWaSentIndices({});
+    setAppliedReallocs({});
     setIsLoading(true);
     try {
       const response = await fetch("/api/ai/agent-manage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          projectId: projectId || "active-project",
           simulatedDate,
           activeDepartment: activeScope,
           tasks: scopedTasks,
@@ -435,8 +550,8 @@ export function AiMonitoringPanel({
       setEmailPanelNotice({
         tone: "ok",
         text: dryRun
-          ? `Simulasi selesai: ${data.projectsScanned} proyek dipindai, ${data.emailsPlanned} draf email terdeteksi.`
-          : `Autopilot selesai: ${data.emailsSent} email terkirim, ${data.emailsSkipped} dilewati (anti-spam), ${data.emailsFailed} gagal.`,
+          ? `Simulasi selesai: ${data.projectsScanned} proyek dipindai, ${data.emailsPlanned} draf pengingat terdeteksi.`
+          : `Autopilot selesai: Email ${data.emailsSent} terkirim (${data.emailsSkipped} skip, ${data.emailsFailed} gagal) | WA ${data.waSent || 0} terkirim (${data.waSkipped || 0} skip, ${data.waFailed || 0} gagal).`,
       });
       await refreshEmailStatus();
     } catch (err) {
@@ -531,6 +646,148 @@ export function AiMonitoringPanel({
       setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim email massal.");
     } finally {
       setIsBatchEmailSending(false);
+    }
+  };
+
+  const handleSendTestWa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = testWaTarget.trim();
+    if (!target) return;
+    setIsTestingWa(true);
+    setEmailPanelNotice(null);
+    try {
+      const res = await fetch("/api/whatsapp/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengirim WA tes.");
+      setEmailPanelNotice({
+        tone: "ok",
+        text: `Pesan WhatsApp tes berhasil dikirim ke ${data.target} via Fonnte.`,
+      });
+      setLogTab("whatsapp");
+      await refreshEmailStatus();
+    } catch (err) {
+      setEmailPanelNotice({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Gagal mengirim WA tes.",
+      });
+      await refreshEmailStatus();
+    } finally {
+      setIsTestingWa(false);
+    }
+  };
+
+  const handleFetchWaGroups = async () => {
+    setIsFetchingGroups(true);
+    setEmailPanelNotice(null);
+    try {
+      const res = await fetch("/api/whatsapp/groups", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengambil daftar grup WA.");
+      const groups = Array.isArray(data.groups) ? data.groups : [];
+      setWaGroups(groups);
+      setEmailPanelNotice({
+        tone: groups.length > 0 ? "ok" : "info",
+        text:
+          groups.length > 0
+            ? `Ditemukan ${groups.length} grup WhatsApp dari perangkat Fonnte.`
+            : "Belum ada grup ditemukan. Pastikan nomor bot sudah dimasukkan ke Grup WA.",
+      });
+    } catch (err) {
+      setEmailPanelNotice({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Gagal mengambil daftar grup WA.",
+      });
+    } finally {
+      setIsFetchingGroups(false);
+    }
+  };
+
+  const sendSingleFonnteWa = async (msg: AgentPushMessage, idx: number, phone: string) => {
+    setWaSendingIdx(idx);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/whatsapp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: projectId || "active-project",
+          projectTitle: projectConfig.projectTitle || "LaunchTrack",
+          recipientName: msg.recipientName,
+          target: phone,
+          department: msg.department,
+          title: msg.title,
+          message: msg.message,
+          urgency: msg.urgency,
+          taskIds: msg.taskIds,
+          force: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengirim WhatsApp.");
+      setWaSentIndices((prev) => ({ ...prev, [idx]: true }));
+      dispatchSinglePush(msg, ["in-app", "whatsapp"]);
+      setPushedMsgNote(`WhatsApp otomatis berhasil dikirim ke ${msg.recipientName} (${phone}).`);
+      await refreshEmailStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim WhatsApp via Fonnte.");
+      await refreshEmailStatus();
+    } finally {
+      setWaSendingIdx(null);
+    }
+  };
+
+  const sendAllFonnteWa = async () => {
+    if (!agentData || agentData.pushMessages.length === 0) return;
+    setIsBatchWaSending(true);
+    setErrorMsg(null);
+    try {
+      const items = agentData.pushMessages.map((msg) => {
+        const contact = findMemberContact(msg.recipientName);
+        return {
+          recipientName: msg.recipientName,
+          target: contact?.phone || "",
+          department: msg.department,
+          title: msg.title,
+          message: msg.message,
+          urgency: msg.urgency,
+          taskIds: msg.taskIds,
+        };
+      });
+      const res = await fetch("/api/whatsapp/send-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: projectId || "active-project",
+          projectTitle: projectConfig.projectTitle || "LaunchTrack",
+          items,
+          force: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok && data.error) throw new Error(data.error);
+      const sentMap: Record<number, boolean> = {};
+      if (Array.isArray(data.results)) {
+        data.results.forEach((r: { status?: string }, i: number) => {
+          if (r.status === "sent") {
+            sentMap[i] = true;
+            dispatchSinglePush(agentData.pushMessages[i], ["in-app", "whatsapp"]);
+          }
+        });
+      }
+      setWaSentIndices((prev) => ({ ...prev, ...sentMap }));
+      const missingCount = Array.isArray(data.missingPhone) ? data.missingPhone.length : 0;
+      setPushedMsgNote(
+        `Ringkasan WA batch: ${data.sent || 0} terkirim, ${data.skipped || 0} dilewati (anti-spam), ${missingCount} belum ada no. WA, ${data.failed || 0} gagal.`
+      );
+      await refreshEmailStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim WhatsApp massal.");
+    } finally {
+      setIsBatchWaSending(false);
     }
   };
 
@@ -871,7 +1128,25 @@ export function AiMonitoringPanel({
             >
               <MailCheck className="w-3 h-3" />
               <span>
-                {emailConfig?.configured ? "Resend Siap" : "Email & Autopilot"}
+                {emailConfig?.configured ? "Resend Siap" : "Resend / Email"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmailPanel((prev) => !prev);
+                setLogTab("whatsapp");
+                void refreshEmailStatus();
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                waConfig?.configured
+                  ? "text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100"
+                  : "text-amber-700 bg-amber-50 border-amber-200 hover:bg-amber-100"
+              }`}
+            >
+              <MessageCircle className="w-3 h-3" />
+              <span>
+                {waConfig?.configured ? "Fonnte Siap" : "Fonnte / WA"}
               </span>
             </button>
           </div>
@@ -955,7 +1230,7 @@ export function AiMonitoringPanel({
                 <div className="flex items-center gap-2">
                   <Bot className="w-4 h-4 text-blue-700 shrink-0" />
                   <h3 className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                    Email Otomatis (Resend) &amp; Autopilot Lintas Proyek
+                    Email (Resend), WhatsApp (Fonnte) &amp; Autopilot Lintas Proyek
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -977,7 +1252,7 @@ export function AiMonitoringPanel({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
                 <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Status Resend</div>
                   <div className={`font-semibold ${emailConfig?.configured ? "text-emerald-700" : "text-amber-700"}`}>
@@ -985,6 +1260,19 @@ export function AiMonitoringPanel({
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">
                     {emailConfig?.fromName || "LaunchTrack AI Manager"} &lt;{emailConfig?.fromAddress || "onboarding@resend.dev"}&gt;
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Status Fonnte (WA)</div>
+                  <div className={`font-semibold ${waConfig?.configured ? "text-emerald-700" : "text-amber-700"}`}>
+                    {waConfig?.configured ? "Token Aktif" : "FONNTE_TOKEN Belum Diisi"}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {projectConfig.whatsappGroupId
+                      ? "Grup proyek diatur"
+                      : waConfig?.defaultGroupConfigured
+                      ? `Grup default: ${waConfig.defaultGroupMasked}`
+                      : `Kode negara: +${waConfig?.countryCode || "62"}`}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
@@ -1021,7 +1309,7 @@ export function AiMonitoringPanel({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                 <form
                   onSubmit={(e) => void handleSendTestEmail(e)}
                   className="p-3 rounded-lg bg-white border border-slate-200 space-y-2"
@@ -1033,8 +1321,8 @@ export function AiMonitoringPanel({
                       required
                       value={testEmailAddress}
                       onChange={(e) => setTestEmailAddress(e.target.value)}
-                      placeholder="Masukkan email tujuan uji coba..."
-                      className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                      placeholder="Email tujuan uji coba..."
+                      className="flex-1 min-w-0 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                     />
                     <button
                       type="submit"
@@ -1046,7 +1334,46 @@ export function AiMonitoringPanel({
                       ) : (
                         <Send className="w-3.5 h-3.5" />
                       )}
-                      Kirim Email Tes
+                      Tes Email
+                    </button>
+                  </div>
+                </form>
+
+                <form
+                  onSubmit={(e) => void handleSendTestWa(e)}
+                  className="p-3 rounded-lg bg-white border border-slate-200 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">Uji Kirim WA (Fonnte)</span>
+                    <button
+                      type="button"
+                      disabled={isFetchingGroups}
+                      onClick={() => void handleFetchWaGroups()}
+                      className="text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {isFetchingGroups ? "Memuat..." : "Ambil Daftar Grup WA"}
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={testWaTarget}
+                      onChange={(e) => setTestWaTarget(e.target.value)}
+                      placeholder="62812... atau ID @g.us"
+                      className="flex-1 min-w-0 px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isTestingWa}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {isTestingWa ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <MessageCircle className="w-3.5 h-3.5" />
+                      )}
+                      Tes WA
                     </button>
                   </div>
                 </form>
@@ -1067,24 +1394,60 @@ export function AiMonitoringPanel({
                       ) : (
                         <FlaskConical className="w-3.5 h-3.5" />
                       )}
-                      Simulasi Autopilot (Dry Run)
+                      Dry Run
                     </button>
                     <button
                       type="button"
-                      disabled={isAutopilotRunning || !emailConfig?.configured}
+                      disabled={
+                        isAutopilotRunning ||
+                        (!emailConfig?.configured && !waConfig?.configured)
+                      }
                       onClick={() => void handleRunAutopilot(false)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
                     >
                       {isAutopilotRunning ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Mail className="w-3.5 h-3.5" />
+                        <Send className="w-3.5 h-3.5" />
                       )}
-                      Jalankan &amp; Kirim Email
+                      Jalankan &amp; Kirim
                     </button>
                   </div>
                 </div>
               </div>
+
+              {waGroups.length > 0 && (
+                <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-900">
+                    Daftar Grup WhatsApp Terdeteksi ({waGroups.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                    {waGroups.map((g) => (
+                      <div
+                        key={g.id}
+                        className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-md flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 truncate">{g.name}</div>
+                          <div className="font-mono text-[10px] text-slate-500 truncate">{g.id}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(g.id);
+                            setTestWaTarget(g.id);
+                            setCopiedGroupId(g.id);
+                            setTimeout(() => setCopiedGroupId(null), 1800);
+                          }}
+                          className="px-2 py-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 shrink-0 cursor-pointer"
+                        >
+                          {copiedGroupId === g.id ? "Tersalin" : "Salin ID"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {emailPanelNotice && (
                 <div
@@ -1103,29 +1466,103 @@ export function AiMonitoringPanel({
               {autopilotSummary && (
                 <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs flex flex-wrap gap-x-4 gap-y-1 text-slate-700">
                   <span>Proyek dipindai: <strong>{autopilotSummary.projectsScanned}</strong></span>
-                  <span>Draf terdeteksi: <strong>{autopilotSummary.emailsPlanned}</strong></span>
-                  <span>Terkirim: <strong className="text-emerald-700">{autopilotSummary.emailsSent}</strong></span>
-                  <span>Anti-spam (skip): <strong>{autopilotSummary.emailsSkipped}</strong></span>
-                  <span>Gagal: <strong className="text-red-700">{autopilotSummary.emailsFailed}</strong></span>
+                  <span>Draf: <strong>{autopilotSummary.emailsPlanned}</strong></span>
+                  <span>Email terkirim: <strong className="text-emerald-700">{autopilotSummary.emailsSent}</strong> (skip {autopilotSummary.emailsSkipped}, gagal {autopilotSummary.emailsFailed})</span>
+                  <span>WA terkirim: <strong className="text-emerald-700">{autopilotSummary.waSent || 0}</strong> (skip {autopilotSummary.waSkipped || 0}, gagal {autopilotSummary.waFailed || 0})</span>
                   {autopilotSummary.missingEmailPics.length > 0 && (
                     <span className="text-amber-700 w-full">
                       PIC belum punya email: {autopilotSummary.missingEmailPics.join(", ")}
                     </span>
                   )}
+                  {(autopilotSummary.missingPhonePics?.length || 0) > 0 && (
+                    <span className="text-amber-700 w-full">
+                      PIC belum punya no. WA: {autopilotSummary.missingPhonePics!.join(", ")}
+                    </span>
+                  )}
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  Riwayat Pengiriman Email Terakhir ({emailLogs.length})
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 border-b border-slate-200 pb-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setLogTab("email")}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer ${
+                      logTab === "email"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                  >
+                    Log Email ({emailLogs.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogTab("whatsapp")}
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer ${
+                      logTab === "whatsapp"
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                  >
+                    Log WhatsApp ({waLogs.length})
+                  </button>
                 </div>
-                {emailLogs.length === 0 ? (
+
+                {logTab === "email" ? (
+                  emailLogs.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      Belum ada riwayat pengiriman email tercatat di Neon DB.
+                    </p>
+                  ) : (
+                    <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                      {emailLogs.slice(0, 10).map((log) => (
+                        <div
+                          key={log.id}
+                          className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-slate-800 truncate">
+                              {log.recipientName}{" "}
+                              <span className="font-normal text-slate-500">
+                                &lt;{log.recipientEmail}&gt;
+                              </span>
+                            </div>
+                            <div className="text-slate-500 truncate">{log.subject}</div>
+                            {log.errorMessage && (
+                              <div className="text-red-600 truncate">{log.errorMessage}</div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase text-[10px] font-mono">
+                              {log.triggerMode}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                log.status === "sent"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : log.status === "failed"
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {log.status === "sent"
+                                ? "Terkirim"
+                                : log.status === "failed"
+                                ? "Gagal"
+                                : "Dilewati"}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : waLogs.length === 0 ? (
                   <p className="text-[11px] text-slate-500">
-                    Belum ada riwayat pengiriman email tercatat di Neon DB.
+                    Belum ada riwayat pengiriman WhatsApp tercatat di Neon DB.
                   </p>
                 ) : (
                   <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                    {emailLogs.slice(0, 10).map((log) => (
+                    {waLogs.slice(0, 10).map((log) => (
                       <div
                         key={log.id}
                         className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
@@ -1133,11 +1570,13 @@ export function AiMonitoringPanel({
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold text-slate-800 truncate">
                             {log.recipientName}{" "}
-                            <span className="font-normal text-slate-500">
-                              &lt;{log.recipientEmail}&gt;
+                            <span className="font-mono font-normal text-slate-500">
+                              ({log.recipientTarget})
                             </span>
                           </div>
-                          <div className="text-slate-500 truncate">{log.subject}</div>
+                          <div className="text-slate-500 truncate">
+                            {log.projectTitle} · {log.targetType === "group" ? "Grup WA" : "Personal"}
+                          </div>
                           {log.errorMessage && (
                             <div className="text-red-600 truncate">{log.errorMessage}</div>
                           )}
@@ -1233,6 +1672,214 @@ export function AiMonitoringPanel({
                   </button>
                 </div>
 
+                {/* Prediksi Dampak Go-Live */}
+                {agentData.intelligence?.goLiveForecast && (() => {
+                  const fc = agentData.intelligence.goLiveForecast;
+                  return (
+                    <div
+                      className={`p-4 rounded-xl border space-y-2.5 ${
+                        fc.riskLevel === "Kritis Mundur"
+                          ? "bg-red-50/70 border-red-200"
+                          : fc.riskLevel === "Berisiko Mundur"
+                          ? "bg-amber-50/70 border-amber-200"
+                          : "bg-emerald-50/60 border-emerald-200"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                          Prediksi Dampak Go-Live
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            fc.riskLevel === "Kritis Mundur"
+                              ? "bg-red-100 text-red-800 border-red-300"
+                              : fc.riskLevel === "Berisiko Mundur"
+                              ? "bg-amber-100 text-amber-800 border-amber-300"
+                              : "bg-emerald-100 text-emerald-800 border-emerald-300"
+                          }`}
+                        >
+                          {fc.riskLevel}
+                          {fc.estimatedDelayDays > 0 ? ` (+${fc.estimatedDelayDays} hari)` : ""}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-800 leading-relaxed">{fc.summary}</p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
+                        <div className="p-2 rounded-lg bg-white/90 border border-slate-200/80">
+                          <div className="text-[10px] text-slate-500">Target Go-Live</div>
+                          <div className="font-mono font-bold text-slate-900">
+                            {formatDateIndo(fc.targetGoLiveDate, true)}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white/90 border border-slate-200/80">
+                          <div className="text-[10px] text-slate-500">Proyeksi Realistis</div>
+                          <div
+                            className={`font-mono font-bold ${
+                              fc.estimatedDelayDays > 0 ? "text-red-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {formatDateIndo(fc.projectedGoLiveDate, true)}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white/90 border border-slate-200/80">
+                          <div className="text-[10px] text-slate-500">Aktual vs Target</div>
+                          <div className="font-mono font-bold text-slate-900">
+                            {fc.actualPct}% / {fc.expectedPct}%
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white/90 border border-slate-200/80">
+                          <div className="text-[10px] text-slate-500">Velocity / Overdue</div>
+                          <div className="font-mono font-bold text-slate-900">
+                            {fc.velocityRatio}x · {fc.overdueCount} lewat
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Stagnansi & Eskalasi Bertingkat */}
+                {(agentData.intelligence?.escalations?.length || 0) > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                      Memori Stagnansi &amp; Eskalasi Bertingkat ({agentData.intelligence!.escalations.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {agentData.intelligence!.escalations.map((esc) => {
+                        const targetTask = tasks.find((t) => t.id === esc.taskId);
+                        return (
+                          <div
+                            key={esc.taskId}
+                            className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+                              esc.escalationLevel === 3
+                                ? "bg-red-50/70 border-red-200"
+                                : "bg-amber-50/70 border-amber-200"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="font-bold text-slate-900 min-w-0">
+                                <span className="font-mono mr-1.5 text-slate-500">
+                                  {esc.taskId}
+                                </span>
+                                {esc.title}
+                              </div>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                  esc.escalationLevel === 3
+                                    ? "bg-red-600 text-white"
+                                    : "bg-amber-500 text-white"
+                                }`}
+                              >
+                                L{esc.escalationLevel}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-700 leading-relaxed">
+                              PIC: <strong>{esc.pic}</strong> ({esc.department}) · Progres{" "}
+                              <span className="font-mono">{esc.progress}%</span> · {esc.reason}
+                            </p>
+                            {targetTask && (
+                              <div className="flex items-center justify-between pt-0.5">
+                                <span className="text-[10px] font-mono text-slate-500">
+                                  Stagnan {esc.stagnantDays}h · Reminder {esc.reminderCount}x
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenUpdateModal(targetTask)}
+                                  className="px-2 py-0.5 text-[10px] font-semibold text-blue-700 bg-white border border-blue-200 rounded hover:bg-blue-50 cursor-pointer"
+                                >
+                                  Perbarui Tugas
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Beban Kerja Overload & Saran Realokasi */}
+                {((agentData.intelligence?.overloadedMembers?.length || 0) > 0 ||
+                  (agentData.intelligence?.reallocationSuggestions?.length || 0) > 0) && (
+                  <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        Analisis Beban Kerja &amp; Saran Realokasi Otomatis
+                      </h3>
+                      <span className="text-[11px] font-mono text-red-700 font-semibold">
+                        {agentData.intelligence?.overloadedMembers.length || 0} PIC Overload
+                      </span>
+                    </div>
+
+                    {(agentData.intelligence?.overloadedMembers?.length || 0) > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {agentData.intelligence!.overloadedMembers.map((m) => (
+                          <span
+                            key={m.name}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[11px] font-semibold text-red-800"
+                          >
+                            {m.name} ({m.department}) · {m.activeTaskCount} aktif /{" "}
+                            {m.utilizationPct}%
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {(agentData.intelligence?.reallocationSuggestions?.length || 0) > 0 && (
+                      <div className="space-y-2">
+                        {agentData.intelligence!.reallocationSuggestions.map((rec) => {
+                          const isApplied = Boolean(appliedReallocs[rec.taskId]);
+                          return (
+                            <div
+                              key={rec.taskId}
+                              className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="font-bold text-slate-900">
+                                  <span className="font-mono text-blue-700 mr-1.5">
+                                    {rec.taskId}
+                                  </span>
+                                  {rec.taskTitle}
+                                </div>
+                                <div className="text-[11px] text-slate-700">
+                                  Pindahkan:{" "}
+                                  <strong className="text-red-700">
+                                    {rec.fromPic} ({rec.fromLoadPct}%)
+                                  </strong>{" "}
+                                  →{" "}
+                                  <strong className="text-emerald-700">
+                                    {rec.toPic} ({rec.toLoadPct}%)
+                                  </strong>
+                                </div>
+                                <div className="text-[10px] text-slate-500">{rec.reason}</div>
+                              </div>
+                              {onReassignTask && (
+                                <button
+                                  type="button"
+                                  disabled={isApplied}
+                                  onClick={() => {
+                                    onReassignTask(rec.taskId, rec.toPic);
+                                    setAppliedReallocs((prev) => ({
+                                      ...prev,
+                                      [rec.taskId]: true,
+                                    }));
+                                  }}
+                                  className={`px-3 py-1.5 text-[11px] font-semibold rounded-lg shrink-0 cursor-pointer disabled:cursor-default ${
+                                    isApplied
+                                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                      : "bg-blue-600 text-white hover:bg-blue-700"
+                                  }`}
+                                >
+                                  {isApplied ? "Diterapkan" : "Terapkan Realokasi"}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Warnings */}
                 <div className="space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
@@ -1279,7 +1926,7 @@ export function AiMonitoringPanel({
                             type="button"
                             disabled={isBatchEmailSending}
                             onClick={() => void sendAllResendEmails()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer disabled:opacity-50"
                           >
                             {isBatchEmailSending ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1287,6 +1934,21 @@ export function AiMonitoringPanel({
                               <Mail className="w-3.5 h-3.5" />
                             )}
                             <span>Kirim Email ke Semua PIC</span>
+                          </button>
+                        )}
+                        {waConfig?.configured && (
+                          <button
+                            type="button"
+                            disabled={isBatchWaSending}
+                            onClick={() => void sendAllFonnteWa()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            {isBatchWaSending ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            )}
+                            <span>Kirim WA ke Semua PIC</span>
                           </button>
                         )}
                         {onPushNotification && (
@@ -1339,27 +2001,50 @@ export function AiMonitoringPanel({
                                 <div className="text-[11px] font-medium text-slate-600">
                                   {msg.title}
                                 </div>
-                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
                                   {contact?.email ? (
                                     <span>Email: {contact.email}</span>
                                   ) : (
                                     <span className="text-amber-700">
-                                      Email belum diisi (atur di menu Member Proyek)
+                                      Email belum diisi (Member Proyek)
+                                    </span>
+                                  )}
+                                  <span>·</span>
+                                  {contact?.phone ? (
+                                    <span className="font-mono">WA: {contact.phone}</span>
+                                  ) : (
+                                    <span className="text-amber-700">
+                                      WA belum diisi
                                     </span>
                                   )}
                                 </div>
                               </div>
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  msg.urgency === "Tinggi"
-                                    ? "bg-red-100 text-red-700"
-                                    : msg.urgency === "Sedang"
-                                    ? "bg-amber-100 text-amber-700"
-                                    : "bg-slate-100 text-slate-700"
-                                }`}
-                              >
-                                Urgensi: {msg.urgency}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {msg.escalationLevel && msg.escalationLevel >= 2 && (
+                                  <span
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                      msg.escalationLevel === 3
+                                        ? "bg-red-600 text-white"
+                                        : "bg-amber-500 text-white"
+                                    }`}
+                                  >
+                                    {msg.escalationLevel === 3
+                                      ? "Eskalasi L3 — Kritis"
+                                      : "Eskalasi L2"}
+                                  </span>
+                                )}
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    msg.urgency === "Tinggi"
+                                      ? "bg-red-100 text-red-700"
+                                      : msg.urgency === "Sedang"
+                                      ? "bg-amber-100 text-amber-700"
+                                      : "bg-slate-100 text-slate-700"
+                                  }`}
+                                >
+                                  Urgensi: {msg.urgency}
+                                </span>
+                              </div>
                             </div>
 
                             <pre className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
@@ -1377,15 +2062,39 @@ export function AiMonitoringPanel({
                                   Push Notifikasi
                                 </button>
                               )}
-                              <a
-                                href={waHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                                WhatsApp
-                              </a>
+                              {waConfig?.configured && contact?.phone ? (
+                                <button
+                                  type="button"
+                                  disabled={waSendingIdx === idx}
+                                  onClick={() =>
+                                    void sendSingleFonnteWa(msg, idx, contact.phone!)
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border cursor-pointer disabled:opacity-50 ${
+                                    waSentIndices[idx]
+                                      ? "text-emerald-800 bg-emerald-50 border-emerald-200"
+                                      : "text-white bg-emerald-600 border-emerald-600 hover:bg-emerald-700"
+                                  }`}
+                                >
+                                  {waSendingIdx === idx ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : waSentIndices[idx] ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <MessageCircle className="w-3 h-3" />
+                                  )}
+                                  {waSentIndices[idx] ? "WA Terkirim" : "Kirim WA (Fonnte)"}
+                                </button>
+                              ) : (
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  Buka WhatsApp
+                                </a>
+                              )}
                               {emailConfig?.configured && contact?.email ? (
                                 <button
                                   type="button"

@@ -358,6 +358,26 @@ export function ProjectSettings({
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
             />
           </div>
+
+          <div className="sm:col-span-3">
+            <label
+              htmlFor="cfg-wa-group"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              ID Grup WhatsApp Proyek (Fonnte — Opsional)
+            </label>
+            <input
+              id="cfg-wa-group"
+              type="text"
+              value={form.whatsappGroupId || ""}
+              onChange={(e) => updateField("whatsappGroupId", e.target.value.trim())}
+              placeholder="Contoh: 120363xxxxxx@g.us (kosongkan jika memakai default FONNTE_GROUP_ID di .env)"
+              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Ambil ID Grup dari menu <strong>Analisis &amp; Pengingat → Email, WA &amp; Autopilot → Ambil Daftar Grup WA</strong> setelah nomor bot terhubung di Fonnte.
+            </p>
+          </div>
         </div>
       </section>
 

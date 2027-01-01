@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import { generateAiCompletion, getAiConfigStatus } from "./aiProvider";
 import {
+  buildProjectIntelligence,
+  recordAgentReminderSent,
+  type ProjectIntelligenceReport,
+} from "./agentIntelligence";
+import {
   buildProfessionalEmailHtml,
   computeEmailFingerprint,
   getEmailConfigStatus,
@@ -11,6 +16,16 @@ import {
   sendResendEmail,
 } from "./emailService";
 import { getNeonPool } from "./neonRoutes";
+import {
+  computeWhatsappFingerprint,
+  formatWhatsappReminderMessage,
+  getDefaultWhatsappGroupId,
+  getWhatsappConfigStatus,
+  hasSentWhatsappFingerprint,
+  normalizeWhatsappTarget,
+  recordWhatsappDispatchLog,
+  sendFonnteMessage,
+} from "./whatsappService";
 
 export interface EnhancedCommentPayload {
   authorName: string;
@@ -33,6 +48,7 @@ export interface EnhancedTaskPayload {
   status: string;
   priority: string;
   lastUpdateNote: string;
+  lastUpdatedAt?: string;
   blockerNote?: string;
   comments?: EnhancedCommentPayload[];
 }
@@ -44,6 +60,7 @@ export interface ServerTeamMember {
   department?: string;
   email?: string;
   phone?: string;
+  capacityPct?: number;
 }
 
 export interface ServerProjectConfig {
@@ -56,6 +73,7 @@ export interface ServerProjectConfig {
   goLiveDate?: string;
   dueSoonDays?: number;
   behindTolerancePct?: number;
+  whatsappGroupId?: string;
 }
 
 export interface ServerDiagnostics {
@@ -181,6 +199,7 @@ interface AgentPushMessage {
   recipientName: string;
   department: string;
   urgency: "Tinggi" | "Sedang" | "Rendah";
+  escalationLevel?: 1 | 2 | 3;
   taskIds: string[];
   title: string;
   message: string;
@@ -199,10 +218,17 @@ function buildRuleBasedAnalysis(
   projTitle: string,
   todayIso: string,
   tasks: EnhancedTaskPayload[],
-  diagnostics: ServerDiagnostics
+  diagnostics: ServerDiagnostics,
+  intelligence?: ProjectIntelligenceReport
 ): AgentAnalysisOutput {
   const warnings: AgentWarning[] = [];
   const byPic = new Map<string, EnhancedTaskPayload[]>();
+  const escalationMap = new Map<string, 1 | 2 | 3>();
+  if (intelligence) {
+    for (const e of intelligence.escalations) {
+      escalationMap.set(e.taskId, e.escalationLevel);
+    }
+  }
 
   const registerPic = (t: EnhancedTaskPayload) => {
     const key = `${t.pic}::${t.department}`;
@@ -261,13 +287,32 @@ function buildRuleBasedAnalysis(
     const hasCritical = items.some((it) =>
       diagnostics.dueSoonOrOverdue.some((d) => d.id === it.id)
     );
+    const maxEscalation = items.reduce<1 | 2 | 3>((acc, it) => {
+      const lv = escalationMap.get(it.id) || 1;
+      return lv > acc ? lv : acc;
+    }, 1);
+    const urgency: "Tinggi" | "Sedang" | "Rendah" =
+      maxEscalation === 3 || hasCritical ? "Tinggi" : "Sedang";
+    const prefix =
+      maxEscalation === 3
+        ? "[ESKALASI L3 - KRITIS] "
+        : maxEscalation === 2
+        ? "[PERINGATAN L2] "
+        : "";
     return {
       recipientName: recipientName || "Tim",
       department: department || "Umum",
-      urgency: hasCritical ? "Tinggi" : "Sedang",
+      urgency,
+      escalationLevel: maxEscalation,
       taskIds: items.map((it) => it.id),
-      title: `Pengingat ${projTitle}: ${items.length} aktivitas perlu pembaruan`,
-      message: `Halo ${recipientName},\n\nMohon pembaruan status pada proyek ${projTitle} per ${todayIso} untuk aktivitas berikut:\n${items
+      title: `${prefix}Pengingat ${projTitle}: ${items.length} aktivitas perlu pembaruan`,
+      message: `Halo ${recipientName},\n\n${
+        maxEscalation === 3
+          ? "Aktivitas berikut telah melewati beberapa peringatan/tenggat dan memerlukan tindakan eskalasi segera hari ini."
+          : maxEscalation === 2
+          ? "Aktivitas berikut memerlukan perhatian tegas karena terdeteksi stagnan, mundur dari baseline, atau sudah pernah diingatkan."
+          : `Mohon pembaruan status pada proyek ${projTitle} per ${todayIso} untuk aktivitas berikut:`
+      }\n${items
         .map((it) => {
           const slip = computeBaselineSlipDays(it.baselineDeadline, it.deadline);
           const slipText = slip > 0 ? `, geser baseline +${slip} hari` : "";
@@ -307,15 +352,24 @@ async function analyzeProjectWithAiOrRules(params: {
   todayIso: string;
   tasks: EnhancedTaskPayload[];
   diagnostics: ServerDiagnostics;
+  intelligence?: ProjectIntelligenceReport;
 }): Promise<AgentAnalysisOutput> {
   const aiStatus = getAiConfigStatus();
   if (!aiStatus.configured) {
-    return buildRuleBasedAnalysis(params.projTitle, params.todayIso, params.tasks, params.diagnostics);
+    return buildRuleBasedAnalysis(
+      params.projTitle,
+      params.todayIso,
+      params.tasks,
+      params.diagnostics,
+      params.intelligence
+    );
   }
   try {
     const taskSummary = params.tasks.slice(0, 150).map(formatEnhancedTaskLine).join("\n");
-    const systemInstruction = `Anda adalah Agen Manajer Proyek AI profesional untuk "${params.projTitle}" (PIC Utama: ${params.projLead}). Analisis risiko jadwal, pergeseran baseline, dan diskusi terbaru tim. Susun peringatan, rekomendasi, serta draf email pengingat personal yang formal, sopan, dan tegas dalam Bahasa Indonesia tanpa emoji.`;
+    const systemInstruction = `Anda adalah Agen Manajer Proyek AI senior untuk "${params.projTitle}" (PIC Utama: ${params.projLead}). Analisis risiko jadwal, pergeseran baseline, prediksi dampak Go-Live, aktivitas stagnan/eskalasi bertingkat (L1/L2/L3), beban kerja tim (overload & saran realokasi), serta diskusi terbaru tim. Susun peringatan, rekomendasi strategis, dan pesan pengingat personal yang formal, sopan, dan tegas sesuai level eskalasinya dalam Bahasa Indonesia tanpa emoji.`;
     const prompt = `Tanggal Acuan: ${params.todayIso}
+
+${params.intelligence?.promptContextBlock || ""}
 
 Data Tugas:
 ${taskSummary}
@@ -330,9 +384,9 @@ Diagnostik Otomatis:
 Balas JSON valid persis dengan struktur:
 {
   "healthStatus": "Sehat" | "Perlu Perhatian" | "Kritis",
-  "executiveSummary": "ringkasan 2-3 kalimat",
+  "executiveSummary": "ringkasan 2-3 kalimat mencakup prediksi Go-Live",
   "warnings": [{ "severity": "critical" | "warning" | "info", "title": "...", "detail": "...", "department": "...", "pic": "...", "taskIds": ["..."] }],
-  "pushMessages": [{ "recipientName": "...", "department": "...", "urgency": "Tinggi" | "Sedang" | "Rendah", "taskIds": ["..."], "title": "...", "message": "pesan sopan & tegas siap kirim" }],
+  "pushMessages": [{ "recipientName": "...", "department": "...", "urgency": "Tinggi" | "Sedang" | "Rendah", "escalationLevel": 1 | 2 | 3, "taskIds": ["..."], "title": "...", "message": "pesan sopan & tegas sesuai level eskalasi" }],
   "recommendations": ["rekomendasi 1", "rekomendasi 2", "rekomendasi 3"]
 }`;
 
@@ -342,7 +396,8 @@ Balas JSON valid persis dengan struktur:
       params.projTitle,
       params.todayIso,
       params.tasks,
-      params.diagnostics
+      params.diagnostics,
+      params.intelligence
     );
     return {
       mode: "ai",
@@ -362,7 +417,13 @@ Balas JSON valid persis dengan struktur:
     };
   } catch (err) {
     console.error("[Autopilot AI] Fallback ke mode aturan:", err instanceof Error ? err.message : err);
-    return buildRuleBasedAnalysis(params.projTitle, params.todayIso, params.tasks, params.diagnostics);
+    return buildRuleBasedAnalysis(
+      params.projTitle,
+      params.todayIso,
+      params.tasks,
+      params.diagnostics,
+      params.intelligence
+    );
   }
 }
 
@@ -379,6 +440,19 @@ function findTeamMemberEmail(members: ServerTeamMember[], name: string): string 
   return null;
 }
 
+function findTeamMemberPhone(members: ServerTeamMember[], name: string): string | null {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  const exact = members.find((m) => (m.name || "").trim().toLowerCase() === q);
+  if (exact?.phone && normalizeWhatsappTarget(exact.phone).ok) return exact.phone.trim();
+  const partial = members.find((m) => {
+    const mn = (m.name || "").trim().toLowerCase();
+    return mn && (mn.includes(q) || q.includes(mn));
+  });
+  if (partial?.phone && normalizeWhatsappTarget(partial.phone).ok) return partial.phone.trim();
+  return null;
+}
+
 export interface AutopilotProjectDetail {
   projectId: string;
   projectTitle: string;
@@ -391,6 +465,11 @@ export interface AutopilotProjectDetail {
   emailsFailed: number;
   missingEmailPics: string[];
   managerDigestSent: boolean;
+  waSent: number;
+  waSkipped: number;
+  waFailed: number;
+  missingPhonePics: string[];
+  waGroupDigestSent: boolean;
   note?: string;
 }
 
@@ -407,6 +486,11 @@ export interface AutopilotCycleResult {
   emailsFailed: number;
   missingEmailPics: string[];
   emailConfigured: boolean;
+  waSent: number;
+  waSkipped: number;
+  waFailed: number;
+  missingPhonePics: string[];
+  waConfigured: boolean;
   error?: string;
   details: AutopilotProjectDetail[];
 }
@@ -421,6 +505,7 @@ export async function runAutopilotCycle(options: {
   const dateIso = getLocalTodayIso();
   const dryRun = Boolean(options.dryRun);
   const emailCfg = getEmailConfigStatus();
+  const waCfg = getWhatsappConfigStatus();
   const managerEmail = getManagerEmail();
 
   const pool = getNeonPool();
@@ -438,6 +523,11 @@ export async function runAutopilotCycle(options: {
       emailsFailed: 0,
       missingEmailPics: [],
       emailConfigured: emailCfg.configured,
+      waSent: 0,
+      waSkipped: 0,
+      waFailed: 0,
+      missingPhonePics: [],
+      waConfigured: waCfg.configured,
       error: "Database Neon belum terhubung (DATABASE_URL kosong).",
       details: [],
     };
@@ -476,6 +566,7 @@ export async function runAutopilotCycle(options: {
         status: String(data.status || "Not Started"),
         priority: String(data.priority || "Sedang"),
         lastUpdateNote: String(data.lastUpdateNote || ""),
+        lastUpdatedAt: data.lastUpdatedAt ? String(data.lastUpdatedAt) : undefined,
         blockerNote: data.blockerNote ? String(data.blockerNote) : undefined,
         comments: Array.isArray(data.comments) ? data.comments.slice(-3) : undefined,
       });
@@ -486,7 +577,11 @@ export async function runAutopilotCycle(options: {
     let totalPlanned = 0;
     let totalSkipped = 0;
     let totalFailed = 0;
+    let totalWaSent = 0;
+    let totalWaSkipped = 0;
+    let totalWaFailed = 0;
     const allMissingPics = new Set<string>();
+    const allMissingPhonePics = new Set<string>();
     const details: AutopilotProjectDetail[] = [];
 
     for (const proj of projRes.rows) {
@@ -513,17 +608,32 @@ export async function runAutopilotCycle(options: {
           emailsFailed: 0,
           missingEmailPics: [],
           managerDigestSent: false,
+          waSent: 0,
+          waSkipped: 0,
+          waFailed: 0,
+          missingPhonePics: [],
+          waGroupDigestSent: false,
           note: "Belum ada rencana kerja di proyek ini.",
         });
         continue;
       }
 
       const diagnostics = computeServerDiagnostics(tasks, dateIso, config);
+      const intelligence = await buildProjectIntelligence(
+        projectId,
+        tasks,
+        teamMembers,
+        dateIso,
+        config
+      );
       const hasAnySignal =
         diagnostics.missedStart.length > 0 ||
         diagnostics.behindSchedule.length > 0 ||
         diagnostics.dueSoonOrOverdue.length > 0 ||
-        diagnostics.baselineSlipped.length > 0;
+        diagnostics.baselineSlipped.length > 0 ||
+        intelligence.staleTasks.length > 0 ||
+        intelligence.escalations.length > 0 ||
+        intelligence.overloadedMembers.length > 0;
 
       if (!hasAnySignal && !options.projectIdFilter) {
         details.push({
@@ -538,6 +648,11 @@ export async function runAutopilotCycle(options: {
           emailsFailed: 0,
           missingEmailPics: [],
           managerDigestSent: false,
+          waSent: 0,
+          waSkipped: 0,
+          waFailed: 0,
+          missingPhonePics: [],
+          waGroupDigestSent: false,
           note: "Seluruh aktivitas berjalan sesuai jadwal.",
         });
         continue;
@@ -549,96 +664,175 @@ export async function runAutopilotCycle(options: {
         todayIso: dateIso,
         tasks,
         diagnostics,
+        intelligence,
       });
 
       let projSent = 0;
       let projSkipped = 0;
       let projFailed = 0;
       let managerDigestSent = false;
+      let projWaSent = 0;
+      let projWaSkipped = 0;
+      let projWaFailed = 0;
+      let waGroupDigestSent = false;
       const projMissingPics: string[] = [];
+      const projMissingPhonePics: string[] = [];
       const newNotifs: unknown[] = [];
 
       for (const msg of analysis.pushMessages) {
         totalPlanned += 1;
         const email = findTeamMemberEmail(teamMembers, msg.recipientName);
+        const phone = findTeamMemberPhone(teamMembers, msg.recipientName);
+
+        // --- Email channel (Resend) ---
         if (!email) {
           projMissingPics.push(msg.recipientName);
           allMissingPics.add(`${msg.recipientName} (${projTitle})`);
-          continue;
-        }
-
-        const fingerprint = computeEmailFingerprint({
-          projectId,
-          recipientEmail: email,
-          urgency: msg.urgency,
-          taskIds: msg.taskIds,
-          dateIso,
-          scopeTag: "pic",
-        });
-
-        if (!options.forceBypassAntiSpam && (await hasSentFingerprint(fingerprint))) {
-          projSkipped += 1;
-          totalSkipped += 1;
-          continue;
-        }
-
-        if (dryRun) {
-          continue;
-        }
-
-        const html = buildProfessionalEmailHtml({
-          projectTitle: projTitle,
-          recipientName: msg.recipientName,
-          department: msg.department,
-          urgency: msg.urgency,
-          title: msg.title,
-          message: msg.message,
-          taskIds: msg.taskIds,
-        });
-
-        const sendRes = await sendResendEmail({
-          to: email,
-          subject: `[LaunchTrack] ${msg.title}`,
-          text: msg.message,
-          html,
-        });
-
-        await recordEmailDispatchLog({
-          projectId,
-          projectTitle: projTitle,
-          recipientName: msg.recipientName,
-          recipientEmail: email,
-          department: msg.department,
-          subject: `[LaunchTrack] ${msg.title}`,
-          urgency: msg.urgency,
-          taskIds: msg.taskIds,
-          fingerprint,
-          triggerMode: options.triggerMode,
-          status: sendRes.ok ? "sent" : "failed",
-          providerMessageId: sendRes.messageId ?? null,
-          errorMessage: sendRes.error ?? null,
-        });
-
-        if (sendRes.ok) {
-          projSent += 1;
-          totalSent += 1;
-          newNotifs.push({
-            id: `ntf-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
-            createdAt: new Date().toISOString(),
-            severity:
-              msg.urgency === "Tinggi" ? "critical" : msg.urgency === "Sedang" ? "warning" : "info",
-            recipientName: msg.recipientName,
-            recipientEmail: email,
-            department: msg.department,
-            taskIds: msg.taskIds,
-            title: msg.title,
-            message: msg.message,
-            read: false,
-            channels: ["in-app", "email"],
-          });
         } else {
-          projFailed += 1;
-          totalFailed += 1;
+          const fingerprint = computeEmailFingerprint({
+            projectId,
+            recipientEmail: email,
+            urgency: msg.urgency,
+            taskIds: msg.taskIds,
+            dateIso,
+            scopeTag: "pic",
+          });
+
+          if (!options.forceBypassAntiSpam && (await hasSentFingerprint(fingerprint))) {
+            projSkipped += 1;
+            totalSkipped += 1;
+          } else if (!dryRun) {
+            const html = buildProfessionalEmailHtml({
+              projectTitle: projTitle,
+              recipientName: msg.recipientName,
+              department: msg.department,
+              urgency: msg.urgency,
+              title: msg.title,
+              message: msg.message,
+              taskIds: msg.taskIds,
+            });
+
+            const sendRes = await sendResendEmail({
+              to: email,
+              subject: `[LaunchTrack] ${msg.title}`,
+              text: msg.message,
+              html,
+            });
+
+            await recordEmailDispatchLog({
+              projectId,
+              projectTitle: projTitle,
+              recipientName: msg.recipientName,
+              recipientEmail: email,
+              department: msg.department,
+              subject: `[LaunchTrack] ${msg.title}`,
+              urgency: msg.urgency,
+              taskIds: msg.taskIds,
+              fingerprint,
+              triggerMode: options.triggerMode,
+              status: sendRes.ok ? "sent" : "failed",
+              providerMessageId: sendRes.messageId ?? null,
+              errorMessage: sendRes.error ?? null,
+            });
+
+            if (sendRes.ok) {
+              projSent += 1;
+              totalSent += 1;
+              await recordAgentReminderSent(projectId, msg.taskIds);
+              newNotifs.push({
+                id: `ntf-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+                createdAt: new Date().toISOString(),
+                severity:
+                  msg.urgency === "Tinggi" ? "critical" : msg.urgency === "Sedang" ? "warning" : "info",
+                recipientName: msg.recipientName,
+                recipientEmail: email,
+                recipientPhone: phone || undefined,
+                department: msg.department,
+                taskIds: msg.taskIds,
+                title: msg.title,
+                message: msg.message,
+                read: false,
+                channels: ["in-app", "email"],
+              });
+            } else {
+              projFailed += 1;
+              totalFailed += 1;
+            }
+          }
+        }
+
+        // --- WhatsApp channel (Fonnte) ---
+        if (!phone) {
+          projMissingPhonePics.push(msg.recipientName);
+          allMissingPhonePics.add(`${msg.recipientName} (${projTitle})`);
+        } else if (waCfg.configured) {
+          const normalized = normalizeWhatsappTarget(phone, waCfg.countryCode);
+          if (normalized.ok) {
+            const waFp = computeWhatsappFingerprint({
+              projectId,
+              recipientTarget: normalized.target,
+              urgency: msg.urgency,
+              taskIds: msg.taskIds,
+              dateIso,
+              scopeTag: "pic",
+            });
+            if (!options.forceBypassAntiSpam && (await hasSentWhatsappFingerprint(waFp))) {
+              projWaSkipped += 1;
+              totalWaSkipped += 1;
+            } else if (!dryRun) {
+              const waText = formatWhatsappReminderMessage({
+                projectTitle: projTitle,
+                recipientName: msg.recipientName,
+                department: msg.department,
+                urgency: msg.urgency,
+                title: msg.title,
+                message: msg.message,
+                taskIds: msg.taskIds,
+              });
+              const waRes = await sendFonnteMessage({
+                target: normalized.target,
+                message: waText,
+                delay: "2-5",
+              });
+              await recordWhatsappDispatchLog({
+                projectId,
+                projectTitle: projTitle,
+                recipientName: msg.recipientName,
+                recipientTarget: normalized.target,
+                targetType: normalized.targetType,
+                department: msg.department,
+                urgency: msg.urgency,
+                taskIds: msg.taskIds,
+                fingerprint: waFp,
+                triggerMode: options.triggerMode,
+                status: waRes.ok ? "sent" : "failed",
+                providerMessageId: waRes.messageId ?? null,
+                errorMessage: waRes.error ?? null,
+              });
+              if (waRes.ok) {
+                projWaSent += 1;
+                totalWaSent += 1;
+                await recordAgentReminderSent(projectId, msg.taskIds);
+                newNotifs.push({
+                  id: `ntf-wa-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+                  createdAt: new Date().toISOString(),
+                  severity:
+                    msg.urgency === "Tinggi" ? "critical" : msg.urgency === "Sedang" ? "warning" : "info",
+                  recipientName: msg.recipientName,
+                  recipientPhone: normalized.target,
+                  department: msg.department,
+                  taskIds: msg.taskIds,
+                  title: msg.title,
+                  message: msg.message,
+                  read: false,
+                  channels: ["in-app", "whatsapp"],
+                });
+              } else {
+                projWaFailed += 1;
+                totalWaFailed += 1;
+              }
+            }
+          }
         }
       }
 
@@ -657,11 +851,30 @@ export async function runAutopilotCycle(options: {
         if (!alreadySentDigest) {
           const digestLines = [
             `Ringkasan Eksekutif Harian (${dateIso}) — Status: ${analysis.healthStatus}`,
+            `Prediksi Go-Live: ${intelligence.goLiveForecast.riskLevel} — ${intelligence.goLiveForecast.summary}`,
             "",
             analysis.executiveSummary,
             "",
+            ...(intelligence.escalations.length > 0
+              ? [
+                  `Eskalasi Bertingkat (${intelligence.escalations.length}):`,
+                  ...intelligence.escalations
+                    .slice(0, 5)
+                    .map((e) => `- [L${e.escalationLevel}] ${e.taskId} ${e.title} (${e.pic}): ${e.reason}`),
+                  "",
+                ]
+              : []),
             `Peringatan Aktif (${analysis.warnings.length}):`,
             ...analysis.warnings.slice(0, 8).map((w) => `- [${w.severity.toUpperCase()}] ${w.title}: ${w.detail}`),
+            ...(intelligence.reallocationSuggestions.length > 0
+              ? [
+                  "",
+                  "Saran Realokasi Beban Kerja:",
+                  ...intelligence.reallocationSuggestions.map(
+                    (r) => `- [${r.taskId}] ${r.taskTitle}: ${r.fromPic} (${r.fromLoadPct}%) -> ${r.toPic} (${r.toLoadPct}%)`
+                  ),
+                ]
+              : []),
             "",
             "Rekomendasi Utama:",
             ...analysis.recommendations.slice(0, 5).map((r, i) => `${i + 1}. ${r}`),
@@ -707,6 +920,95 @@ export async function runAutopilotCycle(options: {
         }
       }
 
+      // Optional daily summary to Project WhatsApp Group (Fonnte)
+      const projectGroupId =
+        typeof config.whatsappGroupId === "string" && config.whatsappGroupId.trim()
+          ? config.whatsappGroupId.trim()
+          : getDefaultWhatsappGroupId();
+      if (waCfg.configured && projectGroupId && analysis.warnings.length > 0 && !dryRun) {
+        const normalizedGroup = normalizeWhatsappTarget(projectGroupId, waCfg.countryCode);
+        if (normalizedGroup.ok && normalizedGroup.targetType === "group") {
+          const groupFp = computeWhatsappFingerprint({
+            projectId,
+            recipientTarget: normalizedGroup.target,
+            urgency: analysis.healthStatus,
+            taskIds: analysis.warnings.flatMap((w) => w.taskIds).slice(0, 20),
+            dateIso,
+            scopeTag: "wa-group-digest",
+          });
+          const alreadySentGroup =
+            !options.forceBypassAntiSpam && (await hasSentWhatsappFingerprint(groupFp));
+          if (!alreadySentGroup) {
+            const groupBody = [
+              `Status Kesehatan: *${analysis.healthStatus}* (${dateIso})`,
+              `Prediksi Go-Live: *${intelligence.goLiveForecast.riskLevel}* (${intelligence.goLiveForecast.projectedGoLiveDate})`,
+              analysis.executiveSummary,
+              "",
+              ...(intelligence.escalations.length > 0
+                ? [
+                    `Eskalasi Aktif (${intelligence.escalations.length}):`,
+                    ...intelligence.escalations
+                      .slice(0, 4)
+                      .map((e) => `- [L${e.escalationLevel}] ${e.taskId} ${e.title} (${e.pic})`),
+                    "",
+                  ]
+                : []),
+              `Peringatan Aktif (${analysis.warnings.length}):`,
+              ...analysis.warnings
+                .slice(0, 6)
+                .map((w) => `- [${w.severity.toUpperCase()}] ${w.title} (PIC: ${w.pic})`),
+              ...(intelligence.reallocationSuggestions.length > 0
+                ? [
+                    "",
+                    `Saran Realokasi: ${intelligence.reallocationSuggestions
+                      .slice(0, 2)
+                      .map((r) => `${r.taskId} (${r.fromPic} -> ${r.toPic})`)
+                      .join(", ")}`,
+                  ]
+                : []),
+              "",
+              "Rekomendasi:",
+              ...analysis.recommendations.slice(0, 3).map((r, i) => `${i + 1}. ${r}`),
+            ].join("\n");
+            const waText = formatWhatsappReminderMessage({
+              projectTitle: projTitle,
+              recipientName: "Grup Proyek",
+              urgency: analysis.healthStatus === "Kritis" ? "Tinggi" : "Info",
+              title: `Ringkasan Harian ${projTitle}`,
+              message: groupBody,
+              isGroupDigest: true,
+            });
+            const groupRes = await sendFonnteMessage({
+              target: normalizedGroup.target,
+              message: waText,
+            });
+            await recordWhatsappDispatchLog({
+              projectId,
+              projectTitle: projTitle,
+              recipientName: "Grup WhatsApp Proyek",
+              recipientTarget: normalizedGroup.target,
+              targetType: "group",
+              department: "Semua",
+              urgency: analysis.healthStatus,
+              taskIds: [],
+              fingerprint: groupFp,
+              triggerMode: options.triggerMode,
+              status: groupRes.ok ? "sent" : "failed",
+              providerMessageId: groupRes.messageId ?? null,
+              errorMessage: groupRes.error ?? null,
+            });
+            if (groupRes.ok) {
+              waGroupDigestSent = true;
+              projWaSent += 1;
+              totalWaSent += 1;
+            } else {
+              projWaFailed += 1;
+              totalWaFailed += 1;
+            }
+          }
+        }
+      }
+
       if (newNotifs.length > 0 && !dryRun) {
         const merged = [...newNotifs, ...existingNotifs].slice(0, 100);
         await pool.query("UPDATE projects SET notifications = $1::jsonb WHERE id = $2", [
@@ -727,6 +1029,11 @@ export async function runAutopilotCycle(options: {
         emailsFailed: projFailed,
         missingEmailPics: projMissingPics,
         managerDigestSent,
+        waSent: projWaSent,
+        waSkipped: projWaSkipped,
+        waFailed: projWaFailed,
+        missingPhonePics: projMissingPhonePics,
+        waGroupDigestSent,
       });
     }
 
@@ -743,6 +1050,11 @@ export async function runAutopilotCycle(options: {
       emailsFailed: totalFailed,
       missingEmailPics: Array.from(allMissingPics),
       emailConfigured: emailCfg.configured,
+      waSent: totalWaSent,
+      waSkipped: totalWaSkipped,
+      waFailed: totalWaFailed,
+      missingPhonePics: Array.from(allMissingPhonePics),
+      waConfigured: waCfg.configured,
       details,
     };
   } catch (err) {
@@ -759,6 +1071,11 @@ export async function runAutopilotCycle(options: {
       emailsFailed: 0,
       missingEmailPics: [],
       emailConfigured: emailCfg.configured,
+      waSent: 0,
+      waSkipped: 0,
+      waFailed: 0,
+      missingPhonePics: [],
+      waConfigured: waCfg.configured,
       error: err instanceof Error ? err.message : "Gagal menjalankan autopilot.",
       details: [],
     };

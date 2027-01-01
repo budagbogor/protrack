@@ -804,6 +804,36 @@ export default function App() {
     showToast("Anggota tim dihapus.");
   };
 
+  const handleReassignTask = (taskId: string, newPic: string) => {
+    const cleanPic = newPic.trim();
+    if (!cleanPic) return;
+    const nowStamp = `${simulatedDate} ${new Date().toTimeString().slice(0, 5)}`;
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== taskId) return t;
+        const oldPic = t.pic;
+        const newLog = {
+          id: `log-realloc-${Date.now()}`,
+          timestamp: nowStamp,
+          updatedBy: "Agen AI Manajer",
+          previousProgress: t.progress,
+          newProgress: t.progress,
+          status: t.status,
+          note: `Realokasi PIC dari "${oldPic}" ke "${cleanPic}" atas rekomendasi penyeimbangan beban kerja Agen AI.`,
+        };
+        return {
+          ...t,
+          pic: cleanPic,
+          lastUpdatedBy: "Agen AI Manajer",
+          lastUpdatedAt: nowStamp,
+          lastUpdateNote: newLog.note,
+          logs: [newLog, ...t.logs],
+        };
+      })
+    );
+    showToast(`Tugas ${taskId} berhasil direalokasikan ke ${cleanPic}.`);
+  };
+
   const handlePushNotification = (
     notif: Omit<TeamNotification, "id" | "createdAt" | "read">
   ) => {
@@ -1614,6 +1644,7 @@ export default function App() {
               aiConfigStatus={aiConfigStatus}
               onOpenAiProviderModal={() => setAiProviderModalOpen(true)}
               onPushNotification={handlePushNotification}
+              onReassignTask={handleReassignTask}
               onOpenUpdateModal={(task) => setUpdatingTask(task)}
             />
           )}
