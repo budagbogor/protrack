@@ -44,6 +44,14 @@ import {
   VALID_PROVIDERS,
   type AiProviderId,
 } from "./aiProvider.js";
+import {
+  clearEmailVaultConfigAsync,
+  clearWhatsappVaultConfigAsync,
+  getPublicMessagingConfigStatus,
+  hydrateMessagingVaultFromDb,
+  saveEmailVaultConfigAsync,
+  saveWhatsappVaultConfigAsync,
+} from "./messagingVault.js";
 
 const MAX_TASKS_IN_PROMPT = 200;
 const MAX_QUESTION_LENGTH = 2000;
@@ -262,11 +270,22 @@ export function createApiApp(): express.Express {
 
   app.use(express.json({ limit: "2mb" }));
 
-  // Ensure Neon-backed encrypted AI vault is hydrated on cold starts / TTL expiry
+  // Ensure Neon-backed encrypted AI & Messaging vaults are hydrated on cold starts / TTL expiry
   app.use("/api", async (req, _res, next) => {
+    const tasks: Array<Promise<void>> = [];
     if (req.path.startsWith("/ai") || req.path === "/health" || req.path === "/autopilot/cron") {
-      await hydrateAiVaultFromDb();
+      tasks.push(hydrateAiVaultFromDb());
     }
+    if (
+      req.path.startsWith("/email") ||
+      req.path.startsWith("/whatsapp") ||
+      req.path.startsWith("/messaging-config") ||
+      req.path === "/health" ||
+      req.path === "/autopilot/cron"
+    ) {
+      tasks.push(hydrateMessagingVaultFromDb());
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
     next();
   });
 
@@ -845,6 +864,62 @@ ${taskSummary}`;
   // Neon Postgres, Auth & Realtime API routes
   app.use("/api/neon", createNeonRouter());
 
+  // Zero-exposure Email (Resend) & WhatsApp (Fonnte) encrypted credential vault routes
+  app.get("/api/messaging-config/status", (_req, res) => {
+    res.json(getPublicMessagingConfigStatus());
+  });
+
+  app.post("/api/messaging-config/email/save", async (req, res) => {
+    try {
+      const status = await saveEmailVaultConfigAsync({
+        apiKey: typeof req.body?.apiKey === "string" ? req.body.apiKey : undefined,
+        keepExistingKey: Boolean(req.body?.keepExistingKey),
+        fromName: typeof req.body?.fromName === "string" ? sanitizeText(req.body.fromName, 80) : undefined,
+        fromAddress: typeof req.body?.fromAddress === "string" ? sanitizeText(req.body.fromAddress, 254) : undefined,
+        managerEmail: typeof req.body?.managerEmail === "string" ? sanitizeText(req.body.managerEmail, 254) : undefined,
+        autopilotEnabled: typeof req.body?.autopilotEnabled === "boolean" ? req.body.autopilotEnabled : undefined,
+        autopilotSendHour:
+          req.body?.autopilotSendHour !== undefined ? Number(req.body.autopilotSendHour) : undefined,
+        autopilotIntervalMinutes:
+          req.body?.autopilotIntervalMinutes !== undefined
+            ? Number(req.body.autopilotIntervalMinutes)
+            : undefined,
+      });
+      res.json({ ok: true, ...status });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Gagal menyimpan kredensial Email.",
+      });
+    }
+  });
+
+  app.delete("/api/messaging-config/email", async (_req, res) => {
+    const status = await clearEmailVaultConfigAsync();
+    res.json({ ok: true, ...status });
+  });
+
+  app.post("/api/messaging-config/whatsapp/save", async (req, res) => {
+    try {
+      const status = await saveWhatsappVaultConfigAsync({
+        token: typeof req.body?.token === "string" ? req.body.token : undefined,
+        keepExistingToken: Boolean(req.body?.keepExistingToken),
+        countryCode: typeof req.body?.countryCode === "string" ? sanitizeText(req.body.countryCode, 6) : undefined,
+        defaultGroupId:
+          typeof req.body?.defaultGroupId === "string" ? sanitizeText(req.body.defaultGroupId, 60) : undefined,
+      });
+      res.json({ ok: true, ...status });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Gagal menyimpan kredensial WhatsApp.",
+      });
+    }
+  });
+
+  app.delete("/api/messaging-config/whatsapp", async (_req, res) => {
+    const status = await clearWhatsappVaultConfigAsync();
+    res.json({ ok: true, ...status });
+  });
+
   // Email Otomatis (Resend) & Autopilot Agent routes
   app.get("/api/email/status", async (_req, res) => {
     const recentLogs = await getRecentEmailLogs(15);
@@ -879,6 +954,9 @@ ${taskSummary}`;
       subject,
       text,
       html,
+      overrideApiKey: typeof req.body?.apiKey === "string" ? req.body.apiKey : undefined,
+      overrideFromName: typeof req.body?.fromName === "string" ? req.body.fromName : undefined,
+      overrideFromAddress: typeof req.body?.fromAddress === "string" ? req.body.fromAddress : undefined,
     });
 
     const fp = computeEmailFingerprint({
@@ -1135,8 +1213,9 @@ ${taskSummary}`;
     });
   });
 
-  app.post("/api/whatsapp/groups", aiRateLimiter, async (_req, res) => {
-    const result = await fetchFonnteGroups();
+  app.post("/api/whatsapp/groups", aiRateLimiter, async (req, res) => {
+    const overrideToken = typeof req.body?.token === "string" ? req.body.token : undefined;
+    const result = await fetchFonnteGroups(overrideToken);
     res.status(result.ok ? 200 : result.statusCode || 400).json(result);
   });
 
@@ -1164,6 +1243,8 @@ ${taskSummary}`;
     const sendRes = await sendFonnteMessage({
       target: normalized.target,
       message,
+      overrideToken: typeof req.body?.token === "string" ? req.body.token : undefined,
+      overrideCountryCode: typeof req.body?.countryCode === "string" ? req.body.countryCode : undefined,
     });
 
     const fp = computeWhatsappFingerprint({

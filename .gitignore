@@ -9,3 +9,4 @@ coverage/
 !.env.example
 .neon
 .launchtrack-ai-vault*
+.launchtrack-msg-vault*

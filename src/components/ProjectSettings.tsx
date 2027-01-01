@@ -3,7 +3,6 @@ import {
   Building2,
   Calendar,
   Check,
-  Database,
   Sliders,
   UserCheck,
 } from "lucide-react";
@@ -29,7 +28,6 @@ interface ProjectSettingsProps {
   tasksCount: number;
   onSaveConfig: (next: ProjectConfig) => void;
   onOpenDeptManager: () => void;
-  onOpenDataModal: () => void;
 }
 
 const DURATION_PRESETS: Array<{ label: string; months: number }> = [
@@ -46,7 +44,6 @@ export function ProjectSettings({
   tasksCount,
   onSaveConfig,
   onOpenDeptManager,
-  onOpenDataModal,
 }: ProjectSettingsProps) {
   const [form, setForm] = useState<ProjectConfig>(config);
   const [errorMsg, setErrorMsg] = useState("");
@@ -507,16 +504,11 @@ export function ProjectSettings({
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h3 className="text-sm font-semibold text-slate-900">
-            Parameter Evaluasi & Ambang Risiko
+            Parameter Evaluasi &amp; Ambang Risiko
           </h3>
-          <button
-            type="button"
-            onClick={onOpenDataModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Database className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
-            <span>Cadangan & Reset Data ({tasksCount})</span>
-          </button>
+          <span className="text-[11px] font-mono text-slate-500">
+            {tasksCount} rencana kerja aktif
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

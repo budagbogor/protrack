@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { resolveWhatsappRuntimeConfig } from "./messagingVault.js";
 import { getNeonPool } from "./neonRoutes.js";
 
 export type WhatsappTriggerMode = "manual" | "batch" | "autopilot" | "test";
@@ -11,6 +12,9 @@ export interface PublicWhatsappConfigStatus {
   countryCode: string;
   defaultGroupConfigured: boolean;
   defaultGroupMasked: string | null;
+  source?: "vault" | "env" | "none";
+  keyFingerprint?: string | null;
+  keyLength?: number;
 }
 
 export interface WhatsappDispatchLogRow {
@@ -36,8 +40,7 @@ const _memoryWaLogs: WhatsappDispatchLogRow[] = [];
 const _memoryWaSentFingerprints = new Set<string>();
 
 function getCountryCode(): string {
-  const raw = (process.env.FONNTE_COUNTRY_CODE || "62").replace(/[^0-9]/g, "");
-  return raw || "62";
+  return resolveWhatsappRuntimeConfig().countryCode;
 }
 
 function maskGroupId(raw: string): string | null {
@@ -49,20 +52,23 @@ function maskGroupId(raw: string): string | null {
 }
 
 export function getDefaultWhatsappGroupId(): string | null {
-  const raw = (process.env.FONNTE_GROUP_ID || "").trim();
+  const raw = resolveWhatsappRuntimeConfig().defaultGroupId;
   if (!raw || !raw.endsWith("@g.us")) return null;
   return raw;
 }
 
 export function getWhatsappConfigStatus(): PublicWhatsappConfigStatus {
-  const token = (process.env.FONNTE_TOKEN || "").trim();
+  const cfg = resolveWhatsappRuntimeConfig();
   const groupId = getDefaultWhatsappGroupId();
   return {
-    configured: Boolean(token),
+    configured: Boolean(cfg.token),
     provider: "fonnte",
-    countryCode: getCountryCode(),
+    countryCode: cfg.countryCode,
     defaultGroupConfigured: Boolean(groupId),
     defaultGroupMasked: groupId ? maskGroupId(groupId) : null,
+    source: cfg.source,
+    keyFingerprint: cfg.keyFingerprint,
+    keyLength: cfg.keyLength,
   };
 }
 
@@ -334,6 +340,8 @@ export async function sendFonnteMessage(params: {
   target: string;
   message: string;
   delay?: string;
+  overrideToken?: string;
+  overrideCountryCode?: string;
 }): Promise<{
   ok: boolean;
   messageId?: string;
@@ -342,16 +350,17 @@ export async function sendFonnteMessage(params: {
   error?: string;
   statusCode?: number;
 }> {
-  const token = (process.env.FONNTE_TOKEN || "").trim();
+  const runtime = resolveWhatsappRuntimeConfig();
+  const token = (params.overrideToken || "").trim() || runtime.token;
   if (!token) {
     return {
       ok: false,
       statusCode: 400,
-      error: "FONNTE_TOKEN belum diisi di file .env. Hubungkan nomor WA di Fonnte lalu masukkan token ke .env dan restart server.",
+      error: "FONNTE_TOKEN belum diatur. Buka menu Pengaturan -> Email & WhatsApp untuk memasukkan Token perangkat Fonnte.",
     };
   }
 
-  const countryCode = getCountryCode();
+  const countryCode = (params.overrideCountryCode || "").replace(/[^0-9]/g, "") || runtime.countryCode;
   const normalized = normalizeWhatsappTarget(params.target, countryCode);
   if (!normalized.ok) {
     return {
@@ -455,19 +464,19 @@ export async function sendFonnteMessage(params: {
   }
 }
 
-export async function fetchFonnteGroups(): Promise<{
+export async function fetchFonnteGroups(overrideToken?: string): Promise<{
   ok: boolean;
   groups: Array<{ id: string; name: string }>;
   error?: string;
   statusCode?: number;
 }> {
-  const token = (process.env.FONNTE_TOKEN || "").trim();
+  const token = (overrideToken || "").trim() || resolveWhatsappRuntimeConfig().token;
   if (!token) {
     return {
       ok: false,
       statusCode: 400,
       groups: [],
-      error: "FONNTE_TOKEN belum diisi di file .env.",
+      error: "FONNTE_TOKEN belum diatur. Masukkan Token perangkat di menu Pengaturan -> Email & WhatsApp.",
     };
   }
 

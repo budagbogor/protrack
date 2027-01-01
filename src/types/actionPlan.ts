@@ -236,7 +236,14 @@ export const WORKDAYS_LABELS: Record<WorkdaysMode, string> = {
 
 export const DEFAULT_SIMULATED_DATE = getTodayIsoDate();
 
-export type AppView = "dashboard" | "tracker" | "members" | "ai" | "settings" | "guide";
+export type AppView =
+  | "dashboard"
+  | "tracker"
+  | "members"
+  | "ai"
+  | "settings"
+  | "system-settings"
+  | "guide";
 
 export interface ProjectWorkspace {
   id: string;

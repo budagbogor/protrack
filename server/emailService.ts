@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { resolveEmailRuntimeConfig } from "./messagingVault.js";
 import { getNeonPool } from "./neonRoutes.js";
 
 export type EmailTriggerMode = "manual" | "batch" | "autopilot" | "test";
@@ -16,6 +17,9 @@ export interface PublicEmailConfigStatus {
   autopilotSendHour: number;
   autopilotIntervalMinutes: number;
   cronSecretConfigured: boolean;
+  source?: "vault" | "env" | "none";
+  keyFingerprint?: string | null;
+  keyLength?: number;
 }
 
 export interface EmailDispatchLogRow {
@@ -65,36 +69,29 @@ function maskEmail(raw: string): string | null {
 }
 
 export function getEmailConfigStatus(): PublicEmailConfigStatus {
-  const apiKey = (process.env.RESEND_API_KEY || "").trim();
-  const fromName = (process.env.EMAIL_FROM_NAME || "LaunchTrack AI Manager").trim() || "LaunchTrack AI Manager";
-  const fromAddress = (process.env.EMAIL_FROM_ADDRESS || "onboarding@resend.dev").trim() || "onboarding@resend.dev";
-  const managerEmail = (process.env.MANAGER_EMAIL || "").trim();
-  const autopilotEnabled = String(process.env.AUTOPILOT_ENABLED || "").toLowerCase() === "true";
-  const rawHour = Number(process.env.AUTOPILOT_SEND_HOUR ?? 8);
-  const autopilotSendHour = Number.isFinite(rawHour) ? Math.min(23, Math.max(0, Math.floor(rawHour))) : 8;
-  const rawInterval = Number(process.env.AUTOPILOT_CHECK_INTERVAL_MINUTES ?? 60);
-  const autopilotIntervalMinutes = Number.isFinite(rawInterval)
-    ? Math.max(15, Math.min(1440, Math.floor(rawInterval)))
-    : 60;
+  const cfg = resolveEmailRuntimeConfig();
   const cronSecret = (process.env.CRON_SECRET || "").trim();
 
   return {
-    configured: Boolean(apiKey),
+    configured: Boolean(cfg.apiKey),
     provider: "resend",
-    fromName,
-    fromAddress,
-    isSandboxSender: fromAddress.toLowerCase().endsWith("@resend.dev"),
-    managerEmailConfigured: isValidEmail(managerEmail),
-    managerEmailMasked: maskEmail(managerEmail),
-    autopilotEnabled,
-    autopilotSendHour,
-    autopilotIntervalMinutes,
+    fromName: cfg.fromName,
+    fromAddress: cfg.fromAddress,
+    isSandboxSender: cfg.fromAddress.toLowerCase().endsWith("@resend.dev"),
+    managerEmailConfigured: isValidEmail(cfg.managerEmail),
+    managerEmailMasked: maskEmail(cfg.managerEmail),
+    autopilotEnabled: cfg.autopilotEnabled,
+    autopilotSendHour: cfg.autopilotSendHour,
+    autopilotIntervalMinutes: cfg.autopilotIntervalMinutes,
     cronSecretConfigured: Boolean(cronSecret),
+    source: cfg.source,
+    keyFingerprint: cfg.keyFingerprint,
+    keyLength: cfg.keyLength,
   };
 }
 
 export function getManagerEmail(): string | null {
-  const raw = (process.env.MANAGER_EMAIL || "").trim();
+  const raw = resolveEmailRuntimeConfig().managerEmail;
   return isValidEmail(raw) ? raw : null;
 }
 
@@ -406,13 +403,17 @@ export async function sendResendEmail(params: {
   text: string;
   html: string;
   replyTo?: string;
+  overrideApiKey?: string;
+  overrideFromName?: string;
+  overrideFromAddress?: string;
 }): Promise<{ ok: boolean; messageId?: string; error?: string; statusCode?: number }> {
-  const apiKey = (process.env.RESEND_API_KEY || "").trim();
+  const runtime = resolveEmailRuntimeConfig();
+  const apiKey = (params.overrideApiKey || "").trim() || runtime.apiKey;
   if (!apiKey) {
     return {
       ok: false,
       statusCode: 400,
-      error: "RESEND_API_KEY belum diisi di file .env. Masukkan API Key Resend lalu restart server.",
+      error: "RESEND_API_KEY belum diatur. Buka menu Pengaturan -> Email & WhatsApp untuk mengisi API Key Resend.",
     };
   }
 
@@ -425,8 +426,10 @@ export async function sendResendEmail(params: {
     };
   }
 
-  const fromName = (process.env.EMAIL_FROM_NAME || "LaunchTrack AI Manager").trim().replace(/[<>"]/g, "");
-  const fromAddress = (process.env.EMAIL_FROM_ADDRESS || "onboarding@resend.dev").trim();
+  const fromName = (params.overrideFromName || runtime.fromName || "LaunchTrack AI Manager")
+    .trim()
+    .replace(/[<>"]/g, "");
+  const fromAddress = (params.overrideFromAddress || runtime.fromAddress || "onboarding@resend.dev").trim();
   const fromHeader = fromName ? `${fromName} <${fromAddress}>` : fromAddress;
 
   const payload: Record<string, unknown> = {

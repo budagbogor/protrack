@@ -5,6 +5,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { getAiConfigStatus, hydrateAiVaultFromDb } from "./server/aiProvider.js";
+import { hydrateMessagingVaultFromDb } from "./server/messagingVault.js";
 import { runAutopilotCycle } from "./server/autopilotAgent.js";
 import { createApiApp } from "./server/createApp.js";
 import { getEmailConfigStatus } from "./server/emailService.js";
@@ -34,7 +35,7 @@ async function startServer() {
     });
   }
 
-  await hydrateAiVaultFromDb(true);
+  await Promise.all([hydrateAiVaultFromDb(true), hydrateMessagingVaultFromDb(true)]);
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     const ai = getAiConfigStatus();

@@ -4,19 +4,16 @@ import {
   BellRing,
   Building2,
   CheckCircle2,
-  Cloud,
-  Database,
   FileSpreadsheet,
   FileText,
   FolderPlus,
   HelpCircle,
-  KeyRound,
   LayoutDashboard,
   ListTodo,
-  Lock,
   Menu,
   Plus,
   Settings,
+  Sliders,
   Trash2,
   UserCheck,
   Users,
@@ -51,6 +48,9 @@ const ProjectMembersView = lazy(() =>
 );
 const ProjectSettings = lazy(() =>
   import("./components/ProjectSettings").then((m) => ({ default: m.ProjectSettings }))
+);
+const SystemSettingsView = lazy(() =>
+  import("./components/SystemSettingsView").then((m) => ({ default: m.SystemSettingsView }))
 );
 const TimelineGantt = lazy(() =>
   import("./components/TimelineGantt").then((m) => ({ default: m.TimelineGantt }))
@@ -1094,7 +1094,8 @@ export default function App() {
       badge: totalAlerts > 0 ? totalAlerts : undefined,
       badgeTone: "alert",
     },
-    { id: "settings", label: "Konfigurasi Proyek", icon: Settings },
+    { id: "settings", label: "Konfigurasi Proyek", icon: Sliders },
+    { id: "system-settings", label: "Pengaturan", icon: Settings },
     { id: "guide", label: "Panduan Sistem", icon: HelpCircle },
   ];
 
@@ -1111,6 +1112,8 @@ export default function App() {
       ? "Analisis & Pengingat"
       : activeView === "settings"
       ? "Konfigurasi Proyek"
+      : activeView === "system-settings"
+      ? "Pengaturan"
       : "Panduan Sistem";
 
   const isPlaceholderProject =
@@ -1342,68 +1345,6 @@ export default function App() {
           <span>Ekspor Excel</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setNeonModalOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap ${
-            neonUser
-              ? "text-emerald-800 bg-emerald-50/70 border-emerald-200 hover:bg-emerald-50"
-              : "text-slate-700 bg-white border-slate-200 hover:bg-slate-50"
-          }`}
-        >
-          <span className="flex items-center gap-2 min-w-0">
-            <Cloud
-              className={`w-3.5 h-3.5 shrink-0 ${
-                dbSyncState === "error"
-                  ? "text-red-500"
-                  : dbSyncState === "synced"
-                  ? "text-emerald-600"
-                  : "text-amber-500"
-              }`}
-            />
-            <span className="truncate">
-              {neonUser
-                ? neonUser.name || neonUser.email
-                : dbSyncState === "loading"
-                ? "Neon DB · Memuat..."
-                : dbSyncState === "saving"
-                ? "Neon DB · Menyimpan..."
-                : dbSyncState === "error"
-                ? "Neon DB · Offline"
-                : "Neon DB · Tersinkron"}
-            </span>
-          </span>
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              dbSyncState === "error"
-                ? "bg-red-500"
-                : dbSyncState === "synced"
-                ? "bg-emerald-500"
-                : "bg-amber-400 animate-pulse"
-            }`}
-            title={
-              neonUser
-                ? `Realtime: ${realtimeStatus} | DB: ${dbSyncState}`
-                : `Status Neon Postgres: ${dbSyncState}`
-            }
-          />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setDataModalOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-        >
-          <Database className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-          <span>Cadangan & Reset Data</span>
-        </button>
-
         <input
           ref={fileInputRef}
           type="file"
@@ -1524,42 +1465,26 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setAiProviderModalOpen(true)}
-                title={
-                  aiConfigStatus?.configured
-                    ? `AI Aktif: ${aiConfigStatus.providerLabel} (${aiConfigStatus.model})`
-                    : "Atur Provider, Base URL, API Key & Model AI"
-                }
-                aria-label="Pengaturan AI Provider"
-                className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  aiConfigStatus?.configured
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                    : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
-                }`}
-              >
-                {aiConfigStatus?.configured ? (
-                  <Lock className="w-3.5 h-3.5" />
-                ) : (
-                  <KeyRound className="w-3.5 h-3.5" />
-                )}
-                <span className="hidden md:inline">
-                  {aiConfigStatus?.configured ? "AI Aktif" : "AI Key"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveView("settings")}
-                title="Konfigurasi Proyek"
-                aria-label="Konfigurasi Proyek"
-                className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                  activeView === "settings"
+                onClick={() => setActiveView("system-settings")}
+                title="Pengaturan Sistem (AI, Email, WhatsApp, Neon DB, Cadangan & Reset)"
+                aria-label="Pengaturan Sistem"
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === "system-settings"
                     ? "bg-blue-50 text-blue-700 border-blue-200"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
                 <Settings className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Pengaturan</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    dbSyncState === "error"
+                      ? "bg-red-500"
+                      : aiConfigStatus?.configured && dbSyncState === "synced"
+                      ? "bg-emerald-500"
+                      : "bg-amber-400"
+                  }`}
+                />
               </button>
 
               <button
@@ -1679,7 +1604,25 @@ export default function App() {
               tasksCount={tasks.length}
               onSaveConfig={handleSaveProjectConfig}
               onOpenDeptManager={() => setDeptModalOpen(true)}
-              onOpenDataModal={() => setDataModalOpen(true)}
+            />
+          )}
+
+          {activeView === "system-settings" && (
+            <SystemSettingsView
+              aiConfigStatus={aiConfigStatus}
+              dbSyncState={dbSyncState}
+              neonUser={neonUser}
+              realtimeStatus={realtimeStatus}
+              neonSyncing={neonSyncing}
+              tasksCount={tasks.length}
+              projectsCount={projects.length}
+              onOpenAiProviderModal={() => setAiProviderModalOpen(true)}
+              onOpenNeonModal={() => setNeonModalOpen(true)}
+              onSyncNeonNow={() => void handleSyncToNeon()}
+              onExportPdf={() => void handleExportPdf()}
+              onExportExcel={() => void handleExportExcel()}
+              onImportExcelClick={() => fileInputRef.current?.click()}
+              onClearAllTasks={() => handleClearAllTasks(true)}
             />
           )}
 
@@ -1691,7 +1634,7 @@ export default function App() {
                 setTaskFormOpen(true);
               }}
               onOpenDeptManager={() => setDeptModalOpen(true)}
-              onOpenResetModal={() => setDataModalOpen(true)}
+              onOpenResetModal={() => setActiveView("system-settings")}
               onGoToView={(v) => setActiveView(v)}
             />
           )}
