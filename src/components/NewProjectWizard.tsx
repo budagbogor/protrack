@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -13,6 +14,8 @@ import {
   Pencil,
   Plus,
   Rocket,
+  RotateCcw,
+  Save,
   Trash2,
   X,
 } from "lucide-react";
@@ -56,23 +59,14 @@ import {
   wouldCreateDependencyCycle,
 } from "../utils/taskDependencies";
 
-type TemplateChoice = "blank" | "pmbok-basic" | "product-launch";
-
-interface DraftActivity {
-  tempId: string;
-  title: string;
-  description: string;
-  department: string;
-  involvedDepartments?: string[];
-  phase: PmbokPhase;
-  pic: string;
-  startDate: string;
-  deadline: string;
-  priority: TaskPriority;
-  dependencyType: TaskDependencyType;
-  predecessorTempId?: string;
-  dependencyLagDays?: number;
-}
+import {
+  type WizardDraftActivity,
+  type WizardTemplateChoice,
+  clearWizardDraft,
+  hasMeaningfulWizardDraft,
+  loadWizardDraft,
+  saveWizardDraft,
+} from "../utils/wizardDraft";
 
 interface NewProjectWizardProps {
   isOpen: boolean;
@@ -93,12 +87,12 @@ const DURATION_PRESETS = [
 ];
 
 function buildTemplateActivities(
-  template: TemplateChoice,
+  template: WizardTemplateChoice,
   startDate: string,
   endDate: string,
   departments: string[],
   defaultPic: string
-): DraftActivity[] {
+): WizardDraftActivity[] {
   if (template === "blank") return [];
 
   const totalDays = Math.max(5, diffDays(startDate, endDate));
@@ -296,10 +290,10 @@ export function NewProjectWizard({
   }));
   const [departments, setDepartments] = useState<string[]>([...DEFAULT_DEPARTMENTS]);
   const [newDeptName, setNewDeptName] = useState("");
-  const [templateChoice, setTemplateChoice] = useState<TemplateChoice>("pmbok-basic");
+  const [templateChoice, setTemplateChoice] = useState<WizardTemplateChoice>("pmbok-basic");
 
   // Step 2: Activity Plan Drafts
-  const [draftActivities, setDraftActivities] = useState<DraftActivity[]>([]);
+  const [draftActivities, setDraftActivities] = useState<WizardDraftActivity[]>([]);
   const [actTitle, setActTitle] = useState("");
   const [actDesc, setActDesc] = useState("");
   const [actDept, setActDept] = useState(DEFAULT_DEPARTMENTS[0]);
@@ -321,49 +315,162 @@ export function NewProjectWizard({
   const [actLagDays, setActLagDays] = useState<number>(0);
   const [editingTempId, setEditingTempId] = useState<string | null>(null);
 
+  // Draft auto-save & close-confirmation state
+  const [restoredFromDraft, setRestoredFromDraft] = useState(false);
+  const [lastDraftSavedAt, setLastDraftSavedAt] = useState<string | null>(null);
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [confirmResetDraftOpen, setConfirmResetDraftOpen] = useState(false);
+  const hydratedRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const existingProjectsRef = useRef(existingProjects);
+  existingProjectsRef.current = existingProjects;
+
+  const initFreshWizardState = () => {
+    const today = getTodayIsoDate();
+    const defaultEnd = addDaysToDate(addMonthsToDate(today, 3), -1);
+    const defaultGoLive = addDaysToDate(defaultEnd, 1);
+    const year = today.slice(0, 4);
+    setStep(1);
+    setErrorMsg("");
+    setConfig({
+      ...DEFAULT_PROJECT_CONFIG,
+      projectTitle: "",
+      projectCode: generateProjectCode(existingProjectsRef.current, Number(year)),
+      programPeriodLabel: `Kuartal ${year}`,
+      projectDescription: "",
+      projectLead: "",
+      projectLeadContact: "",
+      sponsorName: "",
+      startDate: today,
+      endDate: defaultEnd,
+      goLiveDate: defaultGoLive,
+    });
+    setDepartments([...DEFAULT_DEPARTMENTS]);
+    setNewDeptName("");
+    setTemplateChoice("pmbok-basic");
+    setDraftActivities([]);
+    setActTitle("");
+    setActDesc("");
+    setActDept(DEFAULT_DEPARTMENTS[0]);
+    setActInvolvedDepts([]);
+    setActPhase("Inisiasi");
+    setActPic("");
+    setActStart(today);
+    setActDurationDays(10);
+    setActDeadline(
+      addWorkdaysSkippingHolidays(today, 10, DEFAULT_PROJECT_CONFIG.workdays)
+    );
+    setActPriority("Tinggi");
+    setActDependencyType("MANUAL");
+    setActPredecessorTempId("");
+    setActLagDays(0);
+    setEditingTempId(null);
+    setRestoredFromDraft(false);
+    setLastDraftSavedAt(null);
+    setConfirmCloseOpen(false);
+    setConfirmResetDraftOpen(false);
+  };
+
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) {
+      hydratedRef.current = false;
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
+    const saved = loadWizardDraft();
+    if (saved) {
       const today = getTodayIsoDate();
-      const defaultEnd = addDaysToDate(addMonthsToDate(today, 3), -1);
-      const defaultGoLive = addDaysToDate(defaultEnd, 1);
       const year = today.slice(0, 4);
-      setStep(1);
-      setErrorMsg("");
-      setConfig({
+      const mergedConfig: ProjectConfig = {
         ...DEFAULT_PROJECT_CONFIG,
-        projectTitle: "",
-        projectCode: generateProjectCode(existingProjects, Number(year)),
-        programPeriodLabel: `Kuartal ${year}`,
-        projectDescription: "",
-        projectLead: "",
-        projectLeadContact: "",
-        sponsorName: "",
-        startDate: today,
-        endDate: defaultEnd,
-        goLiveDate: defaultGoLive,
-      });
-      setDepartments([...DEFAULT_DEPARTMENTS]);
+        ...saved.config,
+        projectCode:
+          saved.config.projectCode?.trim() ||
+          generateProjectCode(existingProjectsRef.current, Number(year)),
+      };
+      const restoredStart = mergedConfig.startDate || today;
+      setStep(saved.step);
+      setErrorMsg("");
+      setConfig(mergedConfig);
+      setDepartments(saved.departments);
       setNewDeptName("");
-      setTemplateChoice("pmbok-basic");
-      setDraftActivities([]);
+      setTemplateChoice(saved.templateChoice);
+      setDraftActivities(saved.draftActivities);
       setActTitle("");
       setActDesc("");
-      setActDept(DEFAULT_DEPARTMENTS[0]);
+      setActDept(saved.departments[0] || DEFAULT_DEPARTMENTS[0]);
       setActInvolvedDepts([]);
       setActPhase("Inisiasi");
-      setActPic("");
-      setActStart(today);
+      setActPic(mergedConfig.projectLead?.trim() || "");
+      setActStart(restoredStart);
       setActDurationDays(10);
       setActDeadline(
-        addWorkdaysSkippingHolidays(today, 10, DEFAULT_PROJECT_CONFIG.workdays)
+        addWorkdaysSkippingHolidays(restoredStart, 10, mergedConfig.workdays)
       );
       setActPriority("Tinggi");
       setActDependencyType("MANUAL");
       setActPredecessorTempId("");
       setActLagDays(0);
       setEditingTempId(null);
+      setRestoredFromDraft(true);
+      setLastDraftSavedAt(saved.savedAt);
+      setConfirmCloseOpen(false);
+      setConfirmResetDraftOpen(false);
+    } else {
+      initFreshWizardState();
     }
-  }, [isOpen, existingProjects]);
+    hydratedRef.current = true;
+  }, [isOpen]);
+
+  // Auto-save wizard draft to browser storage on every meaningful change
+  useEffect(() => {
+    if (!isOpen || !hydratedRef.current) return;
+    const savedAt = saveWizardDraft({
+      step,
+      config,
+      departments,
+      templateChoice,
+      draftActivities,
+    });
+    setLastDraftSavedAt(savedAt);
+  }, [isOpen, step, config, departments, templateChoice, draftActivities]);
+
+  const hasUnsavedDraft = useMemo(
+    () => hasMeaningfulWizardDraft({ config, draftActivities }),
+    [config, draftActivities]
+  );
+
+  // Warn before closing tab / refreshing browser when an unsaved draft is open
+  useEffect(() => {
+    if (!isOpen || !hasUnsavedDraft) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isOpen, hasUnsavedDraft]);
+
+  // Handle Escape key cleanly inside the wizard so unsaved draft guard isn't bypassed
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (confirmCloseOpen) {
+        setConfirmCloseOpen(false);
+      } else if (hasUnsavedDraft) {
+        setConfirmCloseOpen(true);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, confirmCloseOpen, hasUnsavedDraft, onClose]);
 
   const totalCalendarDays = useMemo(() => {
     if (!config.startDate || !config.endDate || config.startDate > config.endDate) {
@@ -537,7 +644,7 @@ export function NewProjectWizard({
     setStep(2);
   };
 
-  const handleApplyTemplateNow = (tpl: TemplateChoice) => {
+  const handleApplyTemplateNow = (tpl: WizardTemplateChoice) => {
     setEditingTempId(null);
     setActInvolvedDepts([]);
     setActDependencyType("MANUAL");
@@ -555,7 +662,7 @@ export function NewProjectWizard({
     );
   };
 
-  const handleStartEditDraftActivity = (item: DraftActivity) => {
+  const handleStartEditDraftActivity = (item: WizardDraftActivity) => {
     setEditingTempId(item.tempId);
     setActTitle(item.title);
     setActDesc(item.description);
@@ -606,7 +713,7 @@ export function NewProjectWizard({
     setErrorMsg("");
   };
 
-  const recalculateDrafts = (list: DraftActivity[]): DraftActivity[] => {
+  const recalculateDrafts = (list: WizardDraftActivity[]): WizardDraftActivity[] => {
     const mapped = list.map((item) => ({
       ...item,
       id: item.tempId,
@@ -685,7 +792,7 @@ export function NewProjectWizard({
       return;
     }
 
-    const next: DraftActivity = {
+    const next: WizardDraftActivity = {
       tempId: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: cleanTitle,
       description: cleanDesc,
@@ -715,6 +822,48 @@ export function NewProjectWizard({
       handleCancelEditDraftActivity();
     }
     setDraftActivities((prev) => recalculateDrafts(prev.filter((a) => a.tempId !== tempId)));
+  };
+
+  const handleRequestClose = () => {
+    if (!hasUnsavedDraft) {
+      onClose();
+      return;
+    }
+    setConfirmCloseOpen(true);
+  };
+
+  const handleCloseKeepDraft = () => {
+    saveWizardDraft({
+      step,
+      config,
+      departments,
+      templateChoice,
+      draftActivities,
+    });
+    setConfirmCloseOpen(false);
+    onClose();
+  };
+
+  const handleDiscardDraftAndClose = () => {
+    clearWizardDraft();
+    setConfirmCloseOpen(false);
+    setRestoredFromDraft(false);
+    setLastDraftSavedAt(null);
+    onClose();
+  };
+
+  const handleResetDraftToBlank = () => {
+    clearWizardDraft();
+    initFreshWizardState();
+  };
+
+  const formatDraftSavedTime = (iso: string) => {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return parsed.toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   };
 
   const handleFinalize = (targetView: "dashboard" | "tracker") => {
@@ -788,6 +937,10 @@ export function NewProjectWizard({
       simulatedDate: finalConfig.startDate,
     };
 
+    clearWizardDraft();
+    setRestoredFromDraft(false);
+    setLastDraftSavedAt(null);
+    setConfirmCloseOpen(false);
     onCreateProject(workspace, targetView);
   };
 
@@ -812,12 +965,25 @@ export function NewProjectWizard({
               <FolderPlus className="w-5 h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2
-                id="wizard-new-project-title"
-                className="text-base font-bold text-slate-900 truncate"
-              >
-                Mulai Project Baru
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="wizard-new-project-title"
+                  className="text-base font-bold text-slate-900 truncate"
+                >
+                  Mulai Project Baru
+                </h2>
+                {lastDraftSavedAt && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full whitespace-nowrap">
+                    <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>
+                      Draft tersimpan otomatis
+                      {formatDraftSavedTime(lastDraftSavedAt)
+                        ? ` · ${formatDraftSavedTime(lastDraftSavedAt)}`
+                        : ""}
+                    </span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500 truncate">
                 Panduan setup proyek dari konfigurasi awal, activity plan, hingga siap dipantau.
               </p>
@@ -825,7 +991,7 @@ export function NewProjectWizard({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition-colors"
             aria-label="Tutup panduan proyek baru"
           >
@@ -885,8 +1051,92 @@ export function NewProjectWizard({
           </div>
         </div>
 
+        {/* Inline Close Confirmation Banner */}
+        {confirmCloseOpen && (
+          <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <div className="font-semibold">
+                  Proyek belum disimpan ke database (Neon DB)
+                </div>
+                <p className="text-[11px] text-amber-900/80 mt-0.5">
+                  Draft Anda sudah tersimpan otomatis di browser ({draftActivities.length} Activity Plan). Pilih simpan draft jika ingin melanjutkan nanti, atau selesaikan di Langkah 3 untuk menyimpan ke Neon DB.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCloseKeepDraft}
+                className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 cursor-pointer"
+              >
+                Tutup &amp; Simpan Draft
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardDraftAndClose}
+                className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 cursor-pointer"
+              >
+                Buang Draft &amp; Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmCloseOpen(false)}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
+              >
+                Lanjut Mengisi
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {restoredFromDraft && !confirmCloseOpen && (
+            <div className="px-4 py-2.5 text-xs bg-blue-50 border border-blue-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-blue-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <RotateCcw className="w-3.5 h-3.5 text-blue-600 shrink-0" aria-hidden="true" />
+                <span>
+                  Draft sebelumnya dipulihkan otomatis
+                  {draftActivities.length > 0
+                    ? ` (${draftActivities.length} Activity Plan)`
+                    : ""}
+                  . Klik <strong>Simpan</strong> di Langkah 3 agar tersimpan permanen ke Neon DB.
+                </span>
+              </div>
+              {confirmResetDraftOpen ? (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] font-medium text-red-800">
+                    Hapus draft?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetDraftToBlank}
+                    className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 rounded hover:bg-red-700 cursor-pointer"
+                  >
+                    Ya, Mulai Kosong
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetDraftOpen(false)}
+                    className="px-2 py-1 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetDraftOpen(true)}
+                  className="text-[11px] font-semibold text-blue-700 hover:text-red-700 hover:underline shrink-0 cursor-pointer"
+                >
+                  Mulai Kosong
+                </button>
+              )}
+            </div>
+          )}
+
           {errorMsg && (
             <div className="px-4 py-2.5 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-lg">
               {errorMsg}
@@ -1811,6 +2061,13 @@ export function NewProjectWizard({
 
           {step === 3 && (
             <div className="space-y-5">
+              <div className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Data saat ini masih berstatus <strong>draft di browser</strong>. Klik salah satu tombol <strong>Simpan</strong> di bawah agar proyek dan seluruh Activity Plan tersimpan permanen ke <strong>Neon DB</strong>.
+                </span>
+              </div>
+
               <div className="p-5 rounded-xl bg-gradient-to-br from-blue-50 to-slate-50 border border-blue-200/80 flex items-start gap-4">
                 <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
@@ -1914,7 +2171,7 @@ export function NewProjectWizard({
             ) : (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleRequestClose}
                 className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
               >
                 Batal
@@ -1953,18 +2210,18 @@ export function NewProjectWizard({
                 <button
                   type="button"
                   onClick={() => handleFinalize("tracker")}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 cursor-pointer"
                 >
                   <ListTodo className="w-3.5 h-3.5" />
-                  <span>Buka Rencana Kerja</span>
+                  <span>Simpan &amp; Buka Rencana Kerja</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleFinalize("dashboard")}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
                 >
-                  <Rocket className="w-3.5 h-3.5" />
-                  <span>Mulai Project & Pantau</span>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Simpan &amp; Mulai Project</span>
                 </button>
               </>
             )}

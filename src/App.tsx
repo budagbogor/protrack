@@ -103,6 +103,7 @@ import {
   generateUniqueTaskId,
   normalizeTask,
 } from "./utils/trackerAnalytics";
+import { hasWizardDraft } from "./utils/wizardDraft";
 
 function isWorkspacePlaceholder(p: ProjectWorkspace): boolean {
   return (
@@ -219,6 +220,7 @@ export default function App() {
   const [deptModalOpen, setDeptModalOpen] = useState(false);
   const [dataModalOpen, setDataModalOpen] = useState(false);
   const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false);
+  const [wizardHasDraft, setWizardHasDraft] = useState<boolean>(() => hasWizardDraft());
   const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState<string | null>(null);
   const [neonModalOpen, setNeonModalOpen] = useState(false);
   const [neonUser, setNeonUser] = useState<NeonSessionUser | null>(null);
@@ -465,12 +467,16 @@ export default function App() {
   }, [projectConfig.projectTitle, projectConfig.programPeriodLabel]);
 
   useEffect(() => {
+    setWizardHasDraft(hasWizardDraft());
+  }, [newProjectWizardOpen]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (aiProviderModalOpen) setAiProviderModalOpen(false);
         else if (notifDrawerOpen) setNotifDrawerOpen(false);
         else if (neonModalOpen) setNeonModalOpen(false);
-        else if (newProjectWizardOpen) setNewProjectWizardOpen(false);
+        else if (newProjectWizardOpen) return;
         else if (updatingTask) setUpdatingTask(null);
         else if (taskFormOpen) {
           setTaskFormOpen(false);
@@ -666,7 +672,7 @@ export default function App() {
     setNewProjectWizardOpen(false);
     setMobileMenuOpen(false);
     showToast(
-      `Project baru "${workspace.config.projectTitle}" siap dipantau.`
+      `Project baru "${workspace.config.projectTitle}" berhasil disimpan & siap dipantau.`
     );
   };
 
@@ -1628,7 +1634,14 @@ export default function App() {
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
             >
               <FolderPlus className="w-3.5 h-3.5 shrink-0" />
-              <span>Mulai Project Baru</span>
+              <span className="truncate">
+                {wizardHasDraft ? "Lanjutkan Draft Project" : "Mulai Project Baru"}
+              </span>
+              {wizardHasDraft && (
+                <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded bg-amber-300 text-slate-900 shrink-0">
+                  Draft
+                </span>
+              )}
             </button>
           )}
 
