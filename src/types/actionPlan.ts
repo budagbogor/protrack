@@ -22,7 +22,7 @@ export const DEPENDENCY_TYPE_OPTIONS: TaskDependencyType[] = [
 ];
 
 export const DEPENDENCY_TYPE_LABELS: Record<TaskDependencyType, string> = {
-  MANUAL: "Manual (Tanpa Ketergantungan)",
+  MANUAL: "Manual (Tanpa Predecessor)",
   FS: "Finish-to-Start (FS)",
   SS: "Start-to-Start (SS)",
   FF: "Finish-to-Finish (FF)",
@@ -30,11 +30,11 @@ export const DEPENDENCY_TYPE_LABELS: Record<TaskDependencyType, string> = {
 };
 
 export const DEPENDENCY_TYPE_DESCRIPTIONS: Record<TaskDependencyType, string> = {
-  MANUAL: "Tanggal mulai dan selesai diatur bebas secara manual.",
-  FS: "Aktivitas ini baru mulai setelah aktivitas pendahulu selesai.",
-  SS: "Aktivitas ini mulai bersamaan dengan mulainya aktivitas pendahulu.",
-  FF: "Aktivitas ini selesai bersamaan dengan selesainya aktivitas pendahulu.",
-  SF: "Aktivitas ini selesai saat aktivitas pendahulu mulai berjalan.",
+  MANUAL: "Tanggal mulai dan selesai diatur bebas secara manual (tanpa predecessor).",
+  FS: "Aktivitas ini baru mulai setelah predecessor selesai.",
+  SS: "Aktivitas ini mulai bersamaan dengan mulainya predecessor.",
+  FF: "Aktivitas ini selesai bersamaan dengan selesainya predecessor.",
+  SF: "Aktivitas ini selesai saat predecessor mulai berjalan.",
 };
 
 export type PmbokPhase =

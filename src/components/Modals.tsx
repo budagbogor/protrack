@@ -837,7 +837,7 @@ export function TaskFormModal({
       return;
     }
     if (dependencyType !== "MANUAL" && !predecessorId) {
-      setErrorMsg("Pilih aktivitas pendahulu untuk ketergantungan jadwal.");
+      setErrorMsg("Pilih predecessor terlebih dahulu.");
       return;
     }
     if (startDate > deadline) {
@@ -1113,12 +1113,12 @@ export function TaskFormModal({
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
               <Link2 className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
-              <span>Ketergantungan Jadwal (MS Project)</span>
+              <span>Predecessor (MS Project)</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-5">
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Tipe Relasi
+                  Tipe Predecessor
                 </label>
                 <select
                   value={dependencyType}
@@ -1149,7 +1149,7 @@ export function TaskFormModal({
               </div>
               <div className="sm:col-span-5">
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Aktivitas Pendahulu
+                  Predecessor
                 </label>
                 <select
                   value={predecessorId}
@@ -1160,7 +1160,7 @@ export function TaskFormModal({
                   <option value="">
                     {availablePredecessors.length === 0
                       ? "Belum ada tugas lain"
-                      : "Pilih tugas pendahulu..."}
+                      : "Pilih predecessor..."}
                   </option>
                   {availablePredecessors.map((t) => (
                     <option key={t.id} value={t.id}>

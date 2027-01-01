@@ -486,7 +486,7 @@ export function ActionPlanTracker({
                           return (
                             <div className="mt-1">
                               <span
-                                title={predTask ? `Pendahulu: ${predTask.title}` : undefined}
+                                title={predTask ? `Predecessor: ${predTask.title}` : undefined}
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 rounded max-w-full truncate"
                               >
                                 <Link2 className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />

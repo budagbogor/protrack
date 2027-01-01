@@ -608,7 +608,7 @@ export function NewProjectWizard({
       return;
     }
     if (actDependencyType !== "MANUAL" && !actPredecessorTempId) {
-      setErrorMsg("Pilih aktivitas pendahulu untuk ketergantungan jadwal.");
+      setErrorMsg("Pilih predecessor terlebih dahulu.");
       return;
     }
     if (actStart > actDeadline) {
@@ -1284,7 +1284,7 @@ export function NewProjectWizard({
                     <div className="sm:col-span-5">
                       <label className="flex items-center gap-1 text-[11px] font-medium text-slate-600 mb-1">
                         <Link2 className="w-3 h-3 text-indigo-600" aria-hidden="true" />
-                        <span>Ketergantungan Jadwal (MS Project)</span>
+                        <span>Tipe Predecessor</span>
                       </label>
                       <select
                         value={actDependencyType}
@@ -1300,7 +1300,7 @@ export function NewProjectWizard({
                             );
                           }
                         }}
-                        aria-label="Tipe Ketergantungan Jadwal"
+                        aria-label="Tipe Predecessor"
                         className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
                       >
                         {DEPENDENCY_TYPE_OPTIONS.map((opt) => (
@@ -1316,7 +1316,7 @@ export function NewProjectWizard({
                     </div>
                     <div className="sm:col-span-5">
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Aktivitas Pendahulu (Predecessor)
+                        Predecessor
                       </label>
                       <select
                         value={actPredecessorTempId}
@@ -1324,13 +1324,13 @@ export function NewProjectWizard({
                           actDependencyType === "MANUAL" || availablePredecessors.length === 0
                         }
                         onChange={(e) => setActPredecessorTempId(e.target.value)}
-                        aria-label="Aktivitas Pendahulu"
+                        aria-label="Predecessor"
                         className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
                       >
                         <option value="">
                           {availablePredecessors.length === 0
                             ? "Tambahkan min. 1 aktivitas lebih dulu"
-                            : "Pilih aktivitas pendahulu..."}
+                            : "Pilih predecessor..."}
                         </option>
                         {availablePredecessors.map((p) => (
                           <option key={p.tempId} value={p.tempId}>
