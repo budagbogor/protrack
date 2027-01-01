@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   DEFAULT_DEPARTMENTS,
   DEFAULT_PROJECT_CONFIG,
@@ -62,6 +63,7 @@ interface DraftActivity {
   title: string;
   description: string;
   department: string;
+  involvedDepartments?: string[];
   phase: PmbokPhase;
   pic: string;
   startDate: string;
@@ -301,6 +303,7 @@ export function NewProjectWizard({
   const [actTitle, setActTitle] = useState("");
   const [actDesc, setActDesc] = useState("");
   const [actDept, setActDept] = useState(DEFAULT_DEPARTMENTS[0]);
+  const [actInvolvedDepts, setActInvolvedDepts] = useState<string[]>([]);
   const [actPhase, setActPhase] = useState<PmbokPhase>("Inisiasi");
   const [actPic, setActPic] = useState("");
   const [actStart, setActStart] = useState(DEFAULT_PROJECT_CONFIG.startDate);
@@ -346,6 +349,7 @@ export function NewProjectWizard({
       setActTitle("");
       setActDesc("");
       setActDept(DEFAULT_DEPARTMENTS[0]);
+      setActInvolvedDepts([]);
       setActPhase("Inisiasi");
       setActPic("");
       setActStart(today);
@@ -477,6 +481,13 @@ export function NewProjectWizard({
   const handleRemoveDepartment = (dept: string) => {
     if (departments.length <= 1) return;
     setDepartments((prev) => prev.filter((d) => d !== dept));
+    setActInvolvedDepts((prev) => prev.filter((d) => d !== dept));
+    setDraftActivities((prev) =>
+      prev.map((a) => ({
+        ...a,
+        involvedDepartments: a.involvedDepartments?.filter((d) => d !== dept),
+      }))
+    );
     if (actDept === dept) {
       const next = departments.find((d) => d !== dept) || "Operation";
       setActDept(next);
@@ -528,6 +539,7 @@ export function NewProjectWizard({
 
   const handleApplyTemplateNow = (tpl: TemplateChoice) => {
     setEditingTempId(null);
+    setActInvolvedDepts([]);
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
@@ -548,9 +560,16 @@ export function NewProjectWizard({
     setActTitle(item.title);
     setActDesc(item.description);
     setActDept(
-      departments.includes(item.department)
+      item.department === ALL_TEAM_DEPARTMENT || departments.includes(item.department)
         ? item.department
         : departments[0] || "Operation"
+    );
+    setActInvolvedDepts(
+      item.department === ALL_TEAM_DEPARTMENT
+        ? []
+        : (item.involvedDepartments || []).filter(
+            (d) => d !== item.department && departments.includes(d)
+          )
     );
     setActPhase(item.phase);
     setActPic(item.pic === "-" ? "" : item.pic);
@@ -580,6 +599,7 @@ export function NewProjectWizard({
     setEditingTempId(null);
     setActTitle("");
     setActDesc("");
+    setActInvolvedDepts([]);
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
@@ -623,6 +643,15 @@ export function NewProjectWizard({
     const nextDepType = actDependencyType;
     const nextPred = nextDepType === "MANUAL" ? undefined : actPredecessorTempId;
     const nextLag = nextDepType === "MANUAL" ? 0 : actLagDays;
+    const nextInvolved =
+      actDept === ALL_TEAM_DEPARTMENT
+        ? undefined
+        : (() => {
+            const clean = Array.from(
+              new Set(actInvolvedDepts.filter((d) => d && d !== actDept))
+            );
+            return clean.length > 0 ? clean : undefined;
+          })();
 
     if (editingTempId) {
       const updated = draftActivities.map((a) =>
@@ -632,6 +661,7 @@ export function NewProjectWizard({
               title: cleanTitle,
               description: cleanDesc,
               department: actDept,
+              involvedDepartments: nextInvolved,
               phase: actPhase,
               pic: cleanPic,
               startDate: actStart,
@@ -647,6 +677,7 @@ export function NewProjectWizard({
       setEditingTempId(null);
       setActTitle("");
       setActDesc("");
+      setActInvolvedDepts([]);
       setActDependencyType("MANUAL");
       setActPredecessorTempId("");
       setActLagDays(0);
@@ -659,6 +690,7 @@ export function NewProjectWizard({
       title: cleanTitle,
       description: cleanDesc,
       department: actDept,
+      involvedDepartments: nextInvolved,
       phase: actPhase,
       pic: cleanPic,
       startDate: actStart,
@@ -671,6 +703,7 @@ export function NewProjectWizard({
     setDraftActivities((prev) => recalculateDrafts([...prev, next]));
     setActTitle("");
     setActDesc("");
+    setActInvolvedDepts([]);
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
@@ -699,6 +732,10 @@ export function NewProjectWizard({
         title: draft.title,
         description: draft.description,
         department: draft.department,
+        involvedDepartments:
+          draft.department === ALL_TEAM_DEPARTMENT
+            ? undefined
+            : draft.involvedDepartments,
         phase: draft.phase,
         pic: draft.pic,
         startDate: draft.startDate,
@@ -1262,11 +1299,21 @@ export function NewProjectWizard({
                   </div>
                   <div className="sm:col-span-3">
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Departemen / Divisi
+                      Departemen Utama (Lead)
                     </label>
                     <select
                       value={actDept}
-                      onChange={(e) => setActDept(e.target.value)}
+                      onChange={(e) => {
+                        const nextDept = e.target.value;
+                        setActDept(nextDept);
+                        if (nextDept === ALL_TEAM_DEPARTMENT) {
+                          setActInvolvedDepts([]);
+                        } else {
+                          setActInvolvedDepts((prev) =>
+                            prev.filter((d) => d !== nextDept)
+                          );
+                        }
+                      }}
                       className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
                     >
                       {departments.map((d) => (
@@ -1274,8 +1321,75 @@ export function NewProjectWizard({
                           {d}
                         </option>
                       ))}
+                      <option value={ALL_TEAM_DEPARTMENT}>
+                        All Team (Seluruh Divisi)
+                      </option>
                     </select>
                   </div>
+                </div>
+
+                {/* Divisi Terlibat / Kolaborator */}
+                <div className="px-3 py-2.5 rounded-lg bg-white border border-slate-200/90 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-600">
+                      Divisi Terlibat / Kolaborator{" "}
+                      <span className="text-slate-400 font-normal">(Opsional)</span>
+                    </span>
+                    {actDept !== ALL_TEAM_DEPARTMENT && departments.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const others = departments.filter((d) => d !== actDept);
+                          const allSelected =
+                            others.length > 0 &&
+                            others.every((d) => actInvolvedDepts.includes(d));
+                          setActInvolvedDepts(allSelected ? [] : others);
+                        }}
+                        className="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer"
+                      >
+                        {departments
+                          .filter((d) => d !== actDept)
+                          .every((d) => actInvolvedDepts.includes(d)) &&
+                        actInvolvedDepts.length > 0
+                          ? "Kosongkan"
+                          : "Semua Divisi"}
+                      </button>
+                    )}
+                  </div>
+                  {actDept === ALL_TEAM_DEPARTMENT ? (
+                    <div className="text-[11px] text-teal-700 font-medium">
+                      Seluruh divisi proyek otomatis terlibat (All Team).
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {departments
+                        .filter((d) => d !== actDept)
+                        .map((d) => {
+                          const selected = actInvolvedDepts.includes(d);
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() =>
+                                setActInvolvedDepts((prev) =>
+                                  selected
+                                    ? prev.filter((item) => item !== d)
+                                    : [...prev, d]
+                                )
+                              }
+                              className={`px-2 py-0.5 text-[11px] font-medium rounded-full border transition-colors cursor-pointer ${
+                                selected
+                                  ? "bg-teal-600 text-white border-teal-600"
+                                  : "bg-slate-50 text-slate-600 border-slate-200 hover:border-teal-400 hover:text-teal-700"
+                              }`}
+                            >
+                              {selected ? "✓ " : "+ "}
+                              {d}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
 
                 {/* MS Project Dependency Row */}
@@ -1601,9 +1715,27 @@ export function NewProjectWizard({
                           <span className="font-mono font-semibold text-slate-400">
                             #{idx + 1}
                           </span>
-                          <span className="font-semibold text-slate-700">
+                          <span
+                            className={`font-semibold ${
+                              item.department === ALL_TEAM_DEPARTMENT
+                                ? "text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded text-[10px]"
+                                : "text-slate-700"
+                            }`}
+                          >
                             {item.department}
                           </span>
+                          {item.department !== ALL_TEAM_DEPARTMENT &&
+                            item.involvedDepartments &&
+                            item.involvedDepartments.length > 0 && (
+                              <span
+                                title={`Divisi terlibat: ${item.involvedDepartments.join(", ")}`}
+                                className="px-1.5 py-0.5 text-[10px] font-medium text-teal-700 bg-teal-50 border border-teal-200 rounded"
+                              >
+                                +{item.involvedDepartments.length <= 2
+                                  ? item.involvedDepartments.join(", ")
+                                  : `${item.involvedDepartments.length} divisi`}
+                              </span>
+                            )}
                           <span>·</span>
                           <span className="text-blue-700 font-medium">
                             {item.phase}

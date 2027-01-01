@@ -19,7 +19,12 @@ import {
   isValidIsoDate,
   normalizeTask,
 } from "./trackerAnalytics.ts";
-import { DEFAULT_PROJECT_CONFIG, ActionTask } from "../types/actionPlan.ts";
+import {
+  ALL_TEAM_DEPARTMENT,
+  ActionTask,
+  DEFAULT_PROJECT_CONFIG,
+  isTaskRelatedToDepartment,
+} from "../types/actionPlan.ts";
 
 function makeTask(overrides: Partial<ActionTask> = {}): ActionTask {
   return normalizeTask({
@@ -209,5 +214,50 @@ describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
     assert.ok(csv.startsWith("\uFEFF"));
     assert.ok(csv.includes("'=HYPERLINK"));
     assert.ok(csv.includes("'+cmd"));
+  });
+
+  it("handles All Team and involvedDepartments without double-counting departmentStats", () => {
+    const collab = normalizeTask({
+      id: "MKT-01",
+      title: "Review Bersama",
+      department: "Marketing",
+      involvedDepartments: ["Marketing", "Engineering", "Engineering", "Operation", ALL_TEAM_DEPARTMENT],
+      phase: "Eksekusi",
+      pic: "Budi",
+      startDate: "2027-01-04",
+      deadline: "2027-01-08",
+      progress: 50,
+    });
+    assert.deepEqual(collab.involvedDepartments, ["Engineering", "Operation"]);
+
+    const allTeam = makeTask({
+      id: "AT-01",
+      title: "Kick-off Bersama",
+      department: ALL_TEAM_DEPARTMENT,
+      involvedDepartments: ["Marketing"],
+      progress: 100,
+      status: "Completed",
+    });
+    assert.equal(allTeam.involvedDepartments, undefined);
+
+    assert.equal(isTaskRelatedToDepartment(collab, "Marketing"), true);
+    assert.equal(isTaskRelatedToDepartment(collab, "Engineering"), true);
+    assert.equal(isTaskRelatedToDepartment(collab, "Human Capital"), false);
+    assert.equal(isTaskRelatedToDepartment(allTeam, "Human Capital"), true);
+
+    const metrics = computeDashboardMetrics(
+      [collab, allTeam],
+      ["Marketing", "Engineering", "Operation"],
+      "Engineering",
+      "2027-01-06"
+    );
+    assert.equal(metrics.totalTasks, 2); // Both visible under Engineering scope
+
+    const engStat = metrics.departmentStats.find((d) => d.department === "Engineering");
+    const mktStat = metrics.departmentStats.find((d) => d.department === "Marketing");
+    const atStat = metrics.departmentStats.find((d) => d.department === ALL_TEAM_DEPARTMENT);
+    assert.equal(engStat?.total, 0); // Lead-only count prevents double-counting
+    assert.equal(mktStat?.total, 1);
+    assert.equal(atStat?.total, 1);
   });
 });

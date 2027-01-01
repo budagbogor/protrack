@@ -31,6 +31,7 @@ import {
   PmbokPhase,
   ProjectConfig,
   RoleScope,
+  isTaskRelatedToDepartment,
 } from "../types/actionPlan";
 import {
   DashboardMetrics,
@@ -79,7 +80,7 @@ export function ExecutiveDashboard({
     () =>
       activeScope === "ALL"
         ? tasks
-        : tasks.filter((t) => t.department === activeScope),
+        : tasks.filter((t) => isTaskRelatedToDepartment(t, activeScope)),
     [tasks, activeScope]
   );
 

@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   Department,
   PMBOK_PHASES,
@@ -24,6 +25,7 @@ import {
   RoleScope,
   TaskPriority,
   TaskStatus,
+  isTaskRelatedToDepartment,
 } from "../types/actionPlan";
 import {
   buildProjectMonthSpans,
@@ -115,10 +117,10 @@ export function ActionPlanTracker({
     return tasks
       .filter((task) => {
         if (activeScope !== "ALL" && !showOtherDeptsReadOnly) {
-          if (task.department !== activeScope) return false;
+          if (!isTaskRelatedToDepartment(task, activeScope)) return false;
         }
         if (activeScope === "ALL" && deptFilter !== "ALL") {
-          if (task.department !== deptFilter) return false;
+          if (!isTaskRelatedToDepartment(task, deptFilter)) return false;
         }
         if (phaseFilter !== "ALL" && task.phase !== phaseFilter) {
           return false;
@@ -136,7 +138,7 @@ export function ActionPlanTracker({
         }
         if (q) {
           const hay =
-            `${task.id} ${task.title} ${task.phase} ${task.pic} ${task.department} ${task.lastUpdateNote} ${task.blockerNote || ""}`.toLowerCase();
+            `${task.id} ${task.title} ${task.phase} ${task.pic} ${task.department} ${(task.involvedDepartments || []).join(" ")} ${task.lastUpdateNote} ${task.blockerNote || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -266,6 +268,9 @@ export function ActionPlanTracker({
               className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-600"
             >
               <option value="ALL">Semua Departemen</option>
+              {tasks.some((t) => t.department === ALL_TEAM_DEPARTMENT) && (
+                <option value={ALL_TEAM_DEPARTMENT}>All Team (Seluruh Divisi)</option>
+              )}
               {departments.map((dept) => (
                 <option key={dept} value={dept}>
                   {dept}
@@ -438,7 +443,9 @@ export function ActionPlanTracker({
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredTasks.map((task) => {
                   const isEditable =
-                    activeScope === "ALL" || task.department === activeScope;
+                    activeScope === "ALL" ||
+                    task.department === activeScope ||
+                    task.department === ALL_TEAM_DEPARTMENT;
                   const flag = getEffectiveTaskFlag(
                     task,
                     simulatedDate,
@@ -456,9 +463,27 @@ export function ActionPlanTracker({
                     >
                       <td className="py-3.5 px-4 align-top">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                          <span className="font-semibold text-slate-800">
+                          <span
+                            className={`font-semibold ${
+                              task.department === ALL_TEAM_DEPARTMENT
+                                ? "text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded text-[11px]"
+                                : "text-slate-800"
+                            }`}
+                          >
                             {task.department}
                           </span>
+                          {task.department !== ALL_TEAM_DEPARTMENT &&
+                            task.involvedDepartments &&
+                            task.involvedDepartments.length > 0 && (
+                              <span
+                                title={`Divisi terlibat: ${task.involvedDepartments.join(", ")}`}
+                                className="px-1.5 py-0.5 text-[10px] font-medium text-teal-700 bg-teal-50 border border-teal-200 rounded"
+                              >
+                                +{task.involvedDepartments.length <= 2
+                                  ? task.involvedDepartments.join(", ")
+                                  : `${task.involvedDepartments.length} divisi`}
+                              </span>
+                            )}
                           <span aria-hidden="true">·</span>
                           <span className="text-blue-700 font-medium">
                             {task.phase}

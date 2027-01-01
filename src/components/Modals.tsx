@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   DEPENDENCY_TYPE_DESCRIPTIONS,
   DEPENDENCY_TYPE_LABELS,
@@ -656,6 +657,7 @@ export function TaskFormModal({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [department, setDepartment] = useState<Department>(defaultDepartment);
+  const [involvedDepartments, setInvolvedDepartments] = useState<string[]>([]);
   const [phase, setPhase] = useState<PmbokPhase>("Eksekusi");
   const [pic, setPic] = useState("");
   const [startDate, setStartDate] = useState(projectConfig.startDate);
@@ -701,6 +703,13 @@ export function TaskFormModal({
         setTitle(editingTask.title);
         setDescription(editingTask.description);
         setDepartment(editingTask.department);
+        setInvolvedDepartments(
+          editingTask.department === ALL_TEAM_DEPARTMENT
+            ? []
+            : (editingTask.involvedDepartments || []).filter(
+                (d) => d !== editingTask.department
+              )
+        );
         setPhase(editingTask.phase || "Eksekusi");
         setPic(editingTask.pic);
         setStartDate(editingTask.startDate);
@@ -741,6 +750,7 @@ export function TaskFormModal({
             ? defaultDepartment
             : initDepts[0] || "Operation"
         );
+        setInvolvedDepartments([]);
         setPhase("Perencanaan");
         setPic("");
         setStartDate(initStart);
@@ -778,9 +788,10 @@ export function TaskFormModal({
     const nextProj = projects.find((p) => p.id === nextProjectId);
     if (!nextProj) return;
     const nextDepts = nextProj.departments || [];
-    if (nextDepts.length > 0 && !nextDepts.includes(department)) {
+    if (nextDepts.length > 0 && !nextDepts.includes(department) && department !== ALL_TEAM_DEPARTMENT) {
       setDepartment(nextDepts[0]);
     }
+    setInvolvedDepartments([]);
     setDependencyType("MANUAL");
     setPredecessorId("");
     setLagDays(0);
@@ -912,6 +923,16 @@ export function TaskFormModal({
       setErrorMsg("Tanggal mulai tidak boleh melebihi rencana selesai.");
       return;
     }
+    const nextInvolved =
+      department === ALL_TEAM_DEPARTMENT
+        ? undefined
+        : (() => {
+            const clean = Array.from(
+              new Set(involvedDepartments.filter((d) => d && d !== department))
+            );
+            return clean.length > 0 ? clean : undefined;
+          })();
+
     onSubmit(
       {
         title: title.trim(),
@@ -919,6 +940,7 @@ export function TaskFormModal({
           description.trim() ||
           `Persiapan operasional lintas departemen menuju Go-Live ${formatDateIndo(effectiveConfig.goLiveDate, true)}.`,
         department,
+        involvedDepartments: nextInvolved,
         phase,
         pic: pic.trim(),
         startDate,
@@ -1049,7 +1071,7 @@ export function TaskFormModal({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-sm font-medium text-slate-700">
-                  Departemen / Divisi
+                  Departemen Utama (Lead)
                 </label>
                 <button
                   type="button"
@@ -1079,7 +1101,17 @@ export function TaskFormModal({
               ) : (
                 <select
                   value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  onChange={(e) => {
+                    const nextDept = e.target.value;
+                    setDepartment(nextDept);
+                    if (nextDept === ALL_TEAM_DEPARTMENT) {
+                      setInvolvedDepartments([]);
+                    } else {
+                      setInvolvedDepartments((prev) =>
+                        prev.filter((d) => d !== nextDept)
+                      );
+                    }
+                  }}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
                 >
                   {effectiveDepartments.map((dept) => (
@@ -1087,6 +1119,9 @@ export function TaskFormModal({
                       {dept}
                     </option>
                   ))}
+                  <option value={ALL_TEAM_DEPARTMENT}>
+                    All Team (Seluruh Divisi)
+                  </option>
                 </select>
               )}
             </div>
@@ -1205,6 +1240,70 @@ export function TaskFormModal({
                 </>
               )}
             </div>
+          </div>
+
+          {/* Divisi Terlibat / Kolaborator */}
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">
+                Divisi Terlibat / Kolaborator{" "}
+                <span className="text-slate-400 font-normal">(Opsional)</span>
+              </span>
+              {department !== ALL_TEAM_DEPARTMENT && effectiveDepartments.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const others = effectiveDepartments.filter((d) => d !== department);
+                    const allSelected =
+                      others.length > 0 &&
+                      others.every((d) => involvedDepartments.includes(d));
+                    setInvolvedDepartments(allSelected ? [] : others);
+                  }}
+                  className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                >
+                  {effectiveDepartments
+                    .filter((d) => d !== department)
+                    .every((d) => involvedDepartments.includes(d)) &&
+                  involvedDepartments.length > 0
+                    ? "Kosongkan"
+                    : "Semua Divisi"}
+                </button>
+              )}
+            </div>
+            {department === ALL_TEAM_DEPARTMENT ? (
+              <p className="text-xs text-teal-700 font-medium">
+                Seluruh divisi proyek otomatis terlibat (All Team).
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveDepartments
+                  .filter((d) => d !== department)
+                  .map((d) => {
+                    const selected = involvedDepartments.includes(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() =>
+                          setInvolvedDepartments((prev) =>
+                            selected
+                              ? prev.filter((item) => item !== d)
+                              : [...prev, d]
+                          )
+                        }
+                        className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-teal-600 text-white border-teal-600"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-teal-400 hover:text-teal-700"
+                        }`}
+                      >
+                        {selected ? "✓ " : "+ "}
+                        {d}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
           </div>
 
           <div>

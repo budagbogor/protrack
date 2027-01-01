@@ -1,5 +1,7 @@
 export type Department = string;
 
+export const ALL_TEAM_DEPARTMENT = "All Team";
+
 export type RoleScope = "ALL" | string;
 
 export type TaskStatus =
@@ -136,6 +138,7 @@ export interface ActionTask {
   title: string;
   description: string;
   department: Department;
+  involvedDepartments?: Department[];
   phase: PmbokPhase;
   pic: string;
   assignees?: string[];
@@ -196,7 +199,19 @@ export function createEmptyProjectConfig(): ProjectConfig {
 
 export const DEFAULT_PROJECT_CONFIG: ProjectConfig = createEmptyProjectConfig();
 
+export function isTaskRelatedToDepartment(
+  task: Pick<ActionTask, "department" | "involvedDepartments">,
+  dept: string
+): boolean {
+  if (task.department === dept || task.department === ALL_TEAM_DEPARTMENT) return true;
+  return (
+    Array.isArray(task.involvedDepartments) &&
+    task.involvedDepartments.includes(dept)
+  );
+}
+
 export function getDepartmentShortLabel(dept: string): string {
+  if (dept === ALL_TEAM_DEPARTMENT) return "All Team";
   if (dept.length <= 14) return dept;
   return `${dept.slice(0, 12)}…`;
 }

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { AlertTriangle, CalendarRange, Table2 } from "lucide-react";
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   PMBOK_PHASES,
   ProjectConfig,
   RoleScope,
   STATUS_COLORS,
+  isTaskRelatedToDepartment,
 } from "../types/actionPlan";
 import {
   buildGanttHeaderSegments,
@@ -39,11 +41,14 @@ export function TimelineGantt({
 }: TimelineGanttProps) {
   const [groupBy, setGroupBy] = useState<"department" | "phase">("department");
 
+  const hasAllTeamTasks = tasks.some((t) => t.department === ALL_TEAM_DEPARTMENT);
   const groupsToRender =
     groupBy === "phase"
       ? PMBOK_PHASES
       : activeScope === "ALL"
-      ? departments
+      ? hasAllTeamTasks && !departments.includes(ALL_TEAM_DEPARTMENT)
+        ? [...departments, ALL_TEAM_DEPARTMENT]
+        : departments
       : [activeScope];
 
   const totalDays = Math.max(
@@ -160,12 +165,14 @@ export function TimelineGantt({
             {groupsToRender.map((groupName) => {
               const groupTasks = tasks
                 .filter((t) => {
-                  if (activeScope !== "ALL" && t.department !== activeScope) {
+                  if (activeScope !== "ALL" && !isTaskRelatedToDepartment(t, activeScope)) {
                     return false;
                   }
                   return groupBy === "phase"
                     ? t.phase === groupName
-                    : t.department === groupName;
+                    : activeScope === "ALL"
+                    ? t.department === groupName
+                    : isTaskRelatedToDepartment(t, groupName);
                 })
                 .sort((a, b) => a.startDate.localeCompare(b.startDate));
 

@@ -1,4 +1,5 @@
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   DEFAULT_DEPARTMENTS,
   DEFAULT_PROJECT_CONFIG,
@@ -12,6 +13,7 @@ import {
   WorkdaysMode,
   getDepartmentShortLabel,
   getTodayIsoDate,
+  isTaskRelatedToDepartment,
 } from "../types/actionPlan";
 
 const STORAGE_KEY = "launchtrack_q1_tasks_v2";
@@ -88,14 +90,30 @@ export function normalizeTask(raw: Partial<ActionTask>): ActionTask {
       ? raw.dependencyType
       : "MANUAL";
 
+  const normalizedDept =
+    raw.department && String(raw.department).trim()
+      ? String(raw.department).trim()
+      : "Operation";
+  const involvedDepartments =
+    normalizedDept === ALL_TEAM_DEPARTMENT || !Array.isArray(raw.involvedDepartments)
+      ? undefined
+      : (() => {
+          const unique = Array.from(
+            new Set(
+              raw.involvedDepartments
+                .map((d) => String(d).trim())
+                .filter((d) => d && d !== normalizedDept && d !== ALL_TEAM_DEPARTMENT)
+            )
+          );
+          return unique.length > 0 ? unique : undefined;
+        })();
+
   return {
     id: raw.id && String(raw.id).trim() ? String(raw.id).trim() : `TSK-${Date.now()}`,
     title: raw.title && String(raw.title).trim() ? String(raw.title).trim() : "Rencana Kerja",
     description: typeof raw.description === "string" ? raw.description : "",
-    department:
-      raw.department && String(raw.department).trim()
-        ? String(raw.department).trim()
-        : "Operation",
+    department: normalizedDept,
+    involvedDepartments,
     phase: validPhase,
     pic: raw.pic && String(raw.pic).trim() ? String(raw.pic).trim() : "-",
     assignees,
@@ -764,7 +782,7 @@ export function computeDashboardMetrics(
   const scopedTasks =
     scope === "ALL"
       ? allTasks
-      : allTasks.filter((t) => t.department === scope);
+      : allTasks.filter((t) => isTaskRelatedToDepartment(t, scope));
 
   const totalTasks = scopedTasks.length;
   const readinessPct =

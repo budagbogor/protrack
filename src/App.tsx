@@ -69,6 +69,7 @@ import {
   type LiveTaskRow,
 } from "./lib/neonRealtime";
 import {
+  ALL_TEAM_DEPARTMENT,
   ActionTask,
   AppSessionUser,
   AppView,
@@ -742,7 +743,13 @@ export default function App() {
     if (exists) return false;
     setDepartments((prev) => prev.map((d) => (d === oldName ? cleanNew : d)));
     setTasks((prev) =>
-      prev.map((t) => (t.department === oldName ? { ...t, department: cleanNew } : t))
+      prev.map((t) => ({
+        ...t,
+        department: t.department === oldName ? cleanNew : t.department,
+        involvedDepartments: t.involvedDepartments?.map((d) =>
+          d === oldName ? cleanNew : d
+        ),
+      }))
     );
     if (activeScope === oldName) {
       setActiveScope(cleanNew);
@@ -1024,7 +1031,7 @@ export default function App() {
       .slice(0, 5)}`;
 
     if (existingId) {
-      if (!departments.includes(data.department)) {
+      if (data.department !== ALL_TEAM_DEPARTMENT && !departments.includes(data.department)) {
         setDepartments((prev) => [...prev, data.department]);
       }
       setTasks((prev) =>
@@ -1067,9 +1074,11 @@ export default function App() {
         activeProjectId: destProjectId,
         projects: prev.projects.map((p) => {
           if (p.id !== destProjectId) return p;
-          const nextDepts = p.departments.includes(data.department)
-            ? p.departments
-            : [...p.departments, data.department];
+          const nextDepts =
+            data.department === ALL_TEAM_DEPARTMENT ||
+            p.departments.includes(data.department)
+              ? p.departments
+              : [...p.departments, data.department];
           return {
             ...p,
             departments: nextDepts,
