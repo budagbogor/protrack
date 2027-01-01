@@ -50,6 +50,7 @@ interface ActionPlanTrackerProps {
   onDeleteTask: (taskId: string) => void;
   onLockBaseline?: () => void;
   canManageTasks?: boolean;
+  hasActiveProject?: boolean;
   onSwitchToTimeline: () => void;
 }
 
@@ -68,6 +69,7 @@ export function ActionPlanTracker({
   onDeleteTask,
   onLockBaseline,
   canManageTasks = true,
+  hasActiveProject = true,
   onSwitchToTimeline,
 }: ActionPlanTrackerProps) {
   const [search, setSearch] = useState("");
@@ -407,8 +409,14 @@ export function ActionPlanTracker({
               )}
               <button
                 type="button"
+                disabled={!hasActiveProject}
+                title={
+                  !hasActiveProject
+                    ? "Buat proyek utama terlebih dahulu melalui Mulai Project Baru"
+                    : undefined
+                }
                 onClick={onOpenAddModal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Tambah Rencana</span>

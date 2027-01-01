@@ -24,6 +24,7 @@ import {
   PRIORITY_OPTIONS,
   PmbokPhase,
   ProjectConfig,
+  ProjectWorkspace,
   TaskComment,
   TaskCommentKind,
   TaskDependencyType,
@@ -619,23 +620,28 @@ export function UpdateProgressModal({
 interface TaskFormModalProps {
   isOpen: boolean;
   editingTask: ActionTask | null;
+  projects?: ProjectWorkspace[];
+  activeProjectId?: string;
   existingTasks?: ActionTask[];
   departments: string[];
   teamMembers?: TeamMember[];
   defaultDepartment: Department;
   projectConfig: ProjectConfig;
-  onQuickAddDepartment: (name: string) => boolean;
-  onQuickAddMember?: (member: Omit<TeamMember, "id">) => void;
+  onQuickAddDepartment: (name: string, targetProjectId?: string) => boolean;
+  onQuickAddMember?: (member: Omit<TeamMember, "id">, targetProjectId?: string) => void;
   onClose: () => void;
   onSubmit: (
     data: Omit<ActionTask, "id" | "logs" | "lastUpdatedAt" | "lastUpdatedBy">,
-    existingId?: string
+    existingId?: string,
+    targetProjectId?: string
   ) => void;
 }
 
 export function TaskFormModal({
   isOpen,
   editingTask,
+  projects = [],
+  activeProjectId = "",
   existingTasks = [],
   departments,
   teamMembers = [],
@@ -646,6 +652,7 @@ export function TaskFormModal({
   onClose,
   onSubmit,
 }: TaskFormModalProps) {
+  const [selectedProjectId, setSelectedProjectId] = useState(activeProjectId);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [department, setDepartment] = useState<Department>(defaultDepartment);
@@ -682,6 +689,14 @@ export function TaskFormModal({
       setNewPicRole("");
       setNewPicEmail("");
       setNewPicPhone("");
+      const initProjectId =
+        activeProjectId && projects.some((p) => p.id === activeProjectId)
+          ? activeProjectId
+          : projects[0]?.id || "";
+      setSelectedProjectId(initProjectId);
+      const targetProj = projects.find((p) => p.id === initProjectId);
+      const initCfg = targetProj?.config ?? projectConfig;
+      const initDepts = targetProj?.departments ?? departments;
       if (editingTask) {
         setTitle(editingTask.title);
         setDescription(editingTask.description);
@@ -696,7 +711,7 @@ export function TaskFormModal({
             countWorkdaysExcludingHolidays(
               editingTask.startDate,
               editingTask.deadline,
-              projectConfig.workdays
+              initCfg.workdays
             )
           )
         );
@@ -710,21 +725,21 @@ export function TaskFormModal({
         setBlockerNote(editingTask.blockerNote || "");
       } else {
         const initStart = clampDateToRange(
-          projectConfig.startDate,
-          projectConfig.startDate,
-          projectConfig.endDate
+          initCfg.startDate,
+          initCfg.startDate,
+          initCfg.endDate
         );
         const initEnd = clampDateToRange(
-          addDaysToDate(projectConfig.startDate, 30),
-          projectConfig.startDate,
-          projectConfig.endDate
+          addDaysToDate(initCfg.startDate, 30),
+          initCfg.startDate,
+          initCfg.endDate
         );
         setTitle("");
         setDescription("");
         setDepartment(
-          departments.includes(defaultDepartment)
+          initDepts.includes(defaultDepartment)
             ? defaultDepartment
-            : departments[0] || "Operation"
+            : initDepts[0] || "Operation"
         );
         setPhase("Perencanaan");
         setPic("");
@@ -733,24 +748,66 @@ export function TaskFormModal({
         setDurationDays(
           Math.max(
             1,
-            countWorkdaysExcludingHolidays(initStart, initEnd, projectConfig.workdays)
+            countWorkdaysExcludingHolidays(initStart, initEnd, initCfg.workdays)
           )
         );
         setDependencyType("MANUAL");
         setPredecessorId("");
         setLagDays(0);
-        setPriority(projectConfig.defaultPriority);
+        setPriority(initCfg.defaultPriority);
         setStatus("Not Started");
         setProgress(0);
         setLastUpdateNote("Rencana kerja terdaftar.");
         setBlockerNote("");
       }
     }
-  }, [isOpen, editingTask, defaultDepartment, departments, projectConfig]);
+    // Only reset draft when opening modal or switching edited task / active project
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingTask?.id, activeProjectId]);
 
-  const availablePredecessors = existingTasks.filter((t) => {
+  const selectedProject = projects.find((p) => p.id === selectedProjectId) ?? null;
+  const effectiveConfig = selectedProject?.config ?? projectConfig;
+  const effectiveDepartments = selectedProject?.departments ?? departments;
+  const effectiveMembers = selectedProject?.teamMembers ?? teamMembers;
+  const effectiveTasks = selectedProject?.tasks ?? existingTasks;
+  const noMainProjects = projects.length === 0 && !editingTask;
+
+  const handleSelectProject = (nextProjectId: string) => {
+    setSelectedProjectId(nextProjectId);
+    setErrorMsg("");
+    const nextProj = projects.find((p) => p.id === nextProjectId);
+    if (!nextProj) return;
+    const nextDepts = nextProj.departments || [];
+    if (nextDepts.length > 0 && !nextDepts.includes(department)) {
+      setDepartment(nextDepts[0]);
+    }
+    setDependencyType("MANUAL");
+    setPredecessorId("");
+    setLagDays(0);
+    const nextStart = clampDateToRange(
+      nextProj.config.startDate,
+      nextProj.config.startDate,
+      nextProj.config.endDate
+    );
+    const nextEnd = clampDateToRange(
+      addDaysToDate(nextProj.config.startDate, 30),
+      nextProj.config.startDate,
+      nextProj.config.endDate
+    );
+    setStartDate(nextStart);
+    setDeadline(nextEnd);
+    setDurationDays(
+      Math.max(
+        1,
+        countWorkdaysExcludingHolidays(nextStart, nextEnd, nextProj.config.workdays)
+      )
+    );
+    setPriority(nextProj.config.defaultPriority);
+  };
+
+  const availablePredecessors = effectiveTasks.filter((t) => {
     if (editingTask && t.id === editingTask.id) return false;
-    if (editingTask && wouldCreateDependencyCycle(existingTasks, editingTask.id, t.id)) {
+    if (editingTask && wouldCreateDependencyCycle(effectiveTasks, editingTask.id, t.id)) {
       return false;
     }
     return true;
@@ -759,18 +816,18 @@ export function TaskFormModal({
   useEffect(() => {
     if (!isOpen || dependencyType === "MANUAL") return;
     if (!predecessorId) return;
-    const pred = existingTasks.find((t) => t.id === predecessorId);
+    const pred = effectiveTasks.find((t) => t.id === predecessorId);
     if (!pred) return;
     const computed = computeDependentSchedule(
       pred,
       dependencyType,
       durationDays || 1,
-      projectConfig.workdays,
+      effectiveConfig.workdays,
       lagDays
     );
     setStartDate(computed.startDate);
     setDeadline(computed.deadline);
-  }, [isOpen, dependencyType, predecessorId, lagDays, durationDays, projectConfig.workdays, existingTasks]);
+  }, [isOpen, dependencyType, predecessorId, lagDays, durationDays, effectiveConfig.workdays, effectiveTasks]);
 
   if (!isOpen) return null;
 
@@ -780,7 +837,7 @@ export function TaskFormModal({
       setErrorMsg("Nama departemen atau divisi wajib diisi.");
       return;
     }
-    const created = onQuickAddDepartment(trimmed);
+    const created = onQuickAddDepartment(trimmed, selectedProjectId || undefined);
     if (created) {
       setDepartment(trimmed);
       setNewDeptName("");
@@ -803,18 +860,21 @@ export function TaskFormModal({
       return;
     }
     if (onQuickAddMember) {
-      const exists = teamMembers.some(
+      const exists = effectiveMembers.some(
         (m) => m.name.trim().toLowerCase() === trimmed.toLowerCase()
       );
       if (!exists) {
-        onQuickAddMember({
-          name: trimmed,
-          role: newPicRole.trim() || "PIC Proyek",
-          department: department || departments[0] || "Operation",
-          email: trimmedEmail || undefined,
-          phone: newPicPhone.trim() || undefined,
-          capacityPct: 100,
-        });
+        onQuickAddMember(
+          {
+            name: trimmed,
+            role: newPicRole.trim() || "PIC Proyek",
+            department: department || effectiveDepartments[0] || "Operation",
+            email: trimmedEmail || undefined,
+            phone: newPicPhone.trim() || undefined,
+            capacityPct: 100,
+          },
+          selectedProjectId || undefined
+        );
       }
     }
     setPic(trimmed);
@@ -826,12 +886,20 @@ export function TaskFormModal({
     setErrorMsg("");
   };
 
-  const matchedPicMember = teamMembers.find(
+  const matchedPicMember = effectiveMembers.find(
     (m) => m.name.trim().toLowerCase() === pic.trim().toLowerCase()
   );
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (noMainProjects) {
+      setErrorMsg("Belum ada proyek utama. Buat proyek terlebih dahulu melalui Mulai Project Baru.");
+      return;
+    }
+    if (projects.length > 0 && !selectedProjectId) {
+      setErrorMsg("Pilih proyek utama terlebih dahulu.");
+      return;
+    }
     if (!title.trim() || !pic.trim()) {
       setErrorMsg("Nama rencana kerja dan PIC penanggung jawab wajib diisi.");
       return;
@@ -849,7 +917,7 @@ export function TaskFormModal({
         title: title.trim(),
         description:
           description.trim() ||
-          `Persiapan operasional lintas departemen menuju Go-Live ${formatDateIndo(projectConfig.goLiveDate, true)}.`,
+          `Persiapan operasional lintas departemen menuju Go-Live ${formatDateIndo(effectiveConfig.goLiveDate, true)}.`,
         department,
         phase,
         pic: pic.trim(),
@@ -865,7 +933,8 @@ export function TaskFormModal({
           lastUpdateNote.trim() || "Menunggu pembaruan progres dari PIC.",
         blockerNote: blockerNote.trim() || undefined,
       },
-      editingTask?.id
+      editingTask?.id,
+      selectedProjectId || undefined
     );
   };
 
@@ -900,6 +969,52 @@ export function TaskFormModal({
           {errorMsg && (
             <div className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg">
               {errorMsg}
+            </div>
+          )}
+
+          {noMainProjects && (
+            <div className="px-3.5 py-2.5 text-xs font-medium text-red-800 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Belum ada proyek utama. Buat proyek terlebih dahulu melalui{" "}
+                <strong>Mulai Project Baru</strong>.
+              </span>
+            </div>
+          )}
+
+          {projects.length > 0 && (
+            <div>
+              <label
+                htmlFor="task-main-project-select"
+                className="block text-sm font-medium text-slate-700 mb-1"
+              >
+                Proyek Utama <span className="text-red-500">*</span>
+              </label>
+              <select
+                id="task-main-project-select"
+                required
+                disabled={Boolean(editingTask)}
+                value={selectedProjectId}
+                onChange={(e) => handleSelectProject(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-600"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.config.projectCode ? `${p.config.projectCode} · ` : ""}
+                    {p.config.projectTitle}
+                  </option>
+                ))}
+              </select>
+              {editingTask ? (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Proyek utama tidak dapat dipindahkan saat mengedit rencana kerja.
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Rentang kalender proyek: {formatDateIndo(effectiveConfig.startDate, true)} –{" "}
+                  {formatDateIndo(effectiveConfig.endDate, true)}
+                </p>
+              )}
             </div>
           )}
 
@@ -967,7 +1082,7 @@ export function TaskFormModal({
                   onChange={(e) => setDepartment(e.target.value)}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
                 >
-                  {departments.map((dept) => (
+                  {effectiveDepartments.map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
                     </option>
@@ -1051,7 +1166,7 @@ export function TaskFormModal({
                     required
                   />
                   <datalist id="task-pic-datalist">
-                    {teamMembers.map((m) => (
+                    {effectiveMembers.map((m) => (
                       <option key={m.id} value={m.name}>
                         {m.role} — {m.department}
                       </option>
@@ -1069,9 +1184,9 @@ export function TaskFormModal({
                       </div>
                     )
                   )}
-                  {teamMembers.length > 0 && (
+                  {effectiveMembers.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
-                      {teamMembers.slice(0, 8).map((m) => (
+                      {effectiveMembers.slice(0, 8).map((m) => (
                         <button
                           key={m.id}
                           type="button"
@@ -1116,7 +1231,7 @@ export function TaskFormModal({
               <span>Predecessor (MS Project)</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-8">
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Tipe Predecessor
                 </label>
@@ -1147,7 +1262,24 @@ export function TaskFormModal({
                   ))}
                 </select>
               </div>
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-4">
+                <label
+                  className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
+                  title="Positif = jeda (lag), Negatif = tumpang tindih (lead)"
+                >
+                  Lag / Lead (Hari Kerja)
+                </label>
+                <input
+                  type="number"
+                  min={-60}
+                  max={120}
+                  disabled={dependencyType === "MANUAL"}
+                  value={lagDays}
+                  onChange={(e) => setLagDays(Math.round(Number(e.target.value) || 0))}
+                  className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
+                />
+              </div>
+              <div className="sm:col-span-12">
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
                   Predecessor
                 </label>
@@ -1168,23 +1300,6 @@ export function TaskFormModal({
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label
-                  className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
-                  title="Positif = jeda (lag), Negatif = tumpang tindih (lead)"
-                >
-                  Lag/Lead
-                </label>
-                <input
-                  type="number"
-                  min={-60}
-                  max={120}
-                  disabled={dependencyType === "MANUAL"}
-                  value={lagDays}
-                  onChange={(e) => setLagDays(Math.round(Number(e.target.value) || 0))}
-                  className="w-full px-2 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
-                />
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
@@ -1208,8 +1323,8 @@ export function TaskFormModal({
               <input
                 type="date"
                 readOnly={dependencyType !== "MANUAL"}
-                min={dependencyType === "MANUAL" ? projectConfig.startDate : undefined}
-                max={dependencyType === "MANUAL" ? projectConfig.endDate : undefined}
+                min={dependencyType === "MANUAL" ? effectiveConfig.startDate : undefined}
+                max={dependencyType === "MANUAL" ? effectiveConfig.endDate : undefined}
                 value={startDate}
                 onChange={(e) => {
                   const nextStart = e.target.value;
@@ -1219,7 +1334,7 @@ export function TaskFormModal({
                       addWorkdaysSkippingHolidays(
                         nextStart,
                         durationDays || 1,
-                        projectConfig.workdays
+                        effectiveConfig.workdays
                       )
                     );
                   }
@@ -1256,7 +1371,7 @@ export function TaskFormModal({
                       addWorkdaysSkippingHolidays(
                         startDate,
                         safeDays,
-                        projectConfig.workdays
+                        effectiveConfig.workdays
                       )
                     );
                   }
@@ -1277,8 +1392,8 @@ export function TaskFormModal({
               <input
                 type="date"
                 readOnly={dependencyType !== "MANUAL"}
-                min={dependencyType === "MANUAL" ? projectConfig.startDate : undefined}
-                max={dependencyType === "MANUAL" ? projectConfig.endDate : undefined}
+                min={dependencyType === "MANUAL" ? effectiveConfig.startDate : undefined}
+                max={dependencyType === "MANUAL" ? effectiveConfig.endDate : undefined}
                 value={deadline}
                 onChange={(e) => {
                   const nextEnd = e.target.value;
@@ -1290,7 +1405,7 @@ export function TaskFormModal({
                         countWorkdaysExcludingHolidays(
                           startDate,
                           nextEnd,
-                          projectConfig.workdays
+                          effectiveConfig.workdays
                         )
                       )
                     );
@@ -1393,7 +1508,8 @@ export function TaskFormModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+              disabled={noMainProjects}
+              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {editingTask ? "Simpan Perubahan" : "Simpan Rencana"}
             </button>

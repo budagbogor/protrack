@@ -704,14 +704,31 @@ export default function App() {
     showToast("Konfigurasi proyek disimpan.");
   };
 
-  const handleAddDepartment = (rawName: string): boolean => {
+  const handleAddDepartment = (rawName: string, targetProjectId?: string): boolean => {
     const cleanName = rawName.trim();
     if (!cleanName) return false;
-    const exists = departments.some(
+    const destId =
+      targetProjectId && projects.some((p) => p.id === targetProjectId)
+        ? targetProjectId
+        : activeProjectId;
+    const destProj = projects.find((p) => p.id === destId);
+    const destDepts = destProj ? destProj.departments : departments;
+    const exists = destDepts.some(
       (d) => d.toLowerCase() === cleanName.toLowerCase()
     );
     if (exists) return false;
-    setDepartments((prev) => [...prev, cleanName]);
+    setStore((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === destId
+          ? {
+              ...p,
+              departments: [...p.departments, cleanName],
+              updatedAt: new Date().toISOString(),
+            }
+          : p
+      ),
+    }));
     showToast(`Departemen "${cleanName}" ditambahkan.`);
     return true;
   };
@@ -833,14 +850,26 @@ export default function App() {
     showToast("Baseline jadwal berhasil dikunci untuk seluruh rencana kerja.");
   };
 
-  const handleAddMember = (member: Omit<TeamMember, "id">) => {
+  const handleAddMember = (member: Omit<TeamMember, "id">, targetProjectId?: string) => {
     const entry: TeamMember = {
       ...member,
       id: `mbr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     };
-    updateActiveProject((p) => ({
-      ...p,
-      teamMembers: [...(p.teamMembers || []), entry],
+    const destId =
+      targetProjectId && projects.some((p) => p.id === targetProjectId)
+        ? targetProjectId
+        : activeProjectId;
+    setStore((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) =>
+        p.id === destId
+          ? {
+              ...p,
+              teamMembers: [...(p.teamMembers || []), entry],
+              updatedAt: new Date().toISOString(),
+            }
+          : p
+      ),
     }));
     showToast(`Personel "${member.name}" ditambahkan ke tim.`);
   };
@@ -982,17 +1011,22 @@ export default function App() {
 
   const handleSubmitTaskForm = (
     data: Omit<ActionTask, "id" | "logs" | "lastUpdatedAt" | "lastUpdatedBy">,
-    existingId?: string
+    existingId?: string,
+    targetProjectId?: string
   ) => {
+    if (!existingId && isPlaceholderProject) {
+      showToast("Buat proyek utama terlebih dahulu melalui Mulai Project Baru.", "error");
+      return;
+    }
+
     const nowStamp = `${simulatedDate} ${new Date()
       .toTimeString()
       .slice(0, 5)}`;
 
-    if (!departments.includes(data.department)) {
-      setDepartments((prev) => [...prev, data.department]);
-    }
-
     if (existingId) {
+      if (!departments.includes(data.department)) {
+        setDepartments((prev) => [...prev, data.department]);
+      }
       setTasks((prev) =>
         recalculateDependentTasks(
           prev.map((t) =>
@@ -1009,7 +1043,15 @@ export default function App() {
       );
       showToast(`Rencana kerja ${existingId} diperbarui.`);
     } else {
-      const newId = generateUniqueTaskId(data.department, tasks);
+      const destProjectId =
+        targetProjectId && projects.some((p) => p.id === targetProjectId)
+          ? targetProjectId
+          : activeProjectId;
+      const destProject = projects.find((p) => p.id === destProjectId) ?? activeProject;
+      const destStamp = `${destProject.simulatedDate || simulatedDate} ${new Date()
+        .toTimeString()
+        .slice(0, 5)}`;
+      const newId = generateUniqueTaskId(data.department, destProject.tasks);
       const newTask: ActionTask = {
         ...data,
         id: newId,
@@ -1017,13 +1059,35 @@ export default function App() {
         baselineDeadline: data.baselineDeadline || data.deadline,
         comments: [],
         lastUpdatedBy: activeActorName !== "Manajemen / PMO" ? activeActorName : data.pic,
-        lastUpdatedAt: nowStamp,
+        lastUpdatedAt: destStamp,
         logs: [],
       };
-      setTasks((prev) =>
-        recalculateDependentTasks([newTask, ...prev], projectConfig.workdays)
+      setStore((prev) => ({
+        ...prev,
+        activeProjectId: destProjectId,
+        projects: prev.projects.map((p) => {
+          if (p.id !== destProjectId) return p;
+          const nextDepts = p.departments.includes(data.department)
+            ? p.departments
+            : [...p.departments, data.department];
+          return {
+            ...p,
+            departments: nextDepts,
+            tasks: recalculateDependentTasks(
+              [newTask, ...p.tasks],
+              p.config.workdays
+            ),
+            updatedAt: new Date().toISOString(),
+          };
+        }),
+      }));
+      if (destProjectId !== activeProjectId) {
+        setActiveScope("ALL");
+        setPhaseFilter("ALL");
+      }
+      showToast(
+        `Rencana kerja baru ditambahkan ke "${destProject.config.projectTitle}" (${newId}).`
       );
-      showToast(`Rencana kerja baru ditambahkan (${newId}).`);
     }
     setTaskFormOpen(false);
     setEditingTask(null);
@@ -1191,6 +1255,18 @@ export default function App() {
     projectConfig.projectTitle === DEFAULT_PROJECT_CONFIG.projectTitle &&
     projectConfig.projectCode === DEFAULT_PROJECT_CONFIG.projectCode &&
     projectConfig.projectLead === DEFAULT_PROJECT_CONFIG.projectLead;
+
+  const openAddTaskModal = () => {
+    if (isPlaceholderProject) {
+      showToast(
+        "Buat proyek utama terlebih dahulu melalui Mulai Project Baru.",
+        "error"
+      );
+      return;
+    }
+    setEditingTask(null);
+    setTaskFormOpen(true);
+  };
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200/90">
@@ -1621,11 +1697,14 @@ export default function App() {
               {isAdminOrAbove && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingTask(null);
-                    setTaskFormOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                  disabled={isPlaceholderProject}
+                  title={
+                    isPlaceholderProject
+                      ? "Buat proyek utama terlebih dahulu melalui Mulai Project Baru"
+                      : "Tambah rencana kerja baru"
+                  }
+                  onClick={openAddTaskModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Tambah Rencana</span>
@@ -1752,10 +1831,7 @@ export default function App() {
                 projectConfig={projectConfig}
                 initialPhaseFilter={phaseFilter}
                 onClearInitialPhaseFilter={() => setPhaseFilter("ALL")}
-                onOpenAddModal={() => {
-                  setEditingTask(null);
-                  setTaskFormOpen(true);
-                }}
+                onOpenAddModal={openAddTaskModal}
                 onOpenEditModal={(task) => {
                   setEditingTask(task);
                   setTaskFormOpen(true);
@@ -1765,6 +1841,7 @@ export default function App() {
                 onDeleteTask={handleDeleteTask}
                 onLockBaseline={handleLockBaseline}
                 canManageTasks={isAdminOrAbove}
+                hasActiveProject={!isPlaceholderProject}
                 onSwitchToTimeline={() => setTrackerMode("gantt")}
               />
             ) : (
@@ -1775,10 +1852,8 @@ export default function App() {
                 simulatedDate={simulatedDate}
                 projectConfig={projectConfig}
                 onOpenUpdateModal={(task) => setUpdatingTask(task)}
-                onOpenAddModal={() => {
-                  setEditingTask(null);
-                  setTaskFormOpen(true);
-                }}
+                onOpenAddModal={openAddTaskModal}
+                hasActiveProject={!isPlaceholderProject}
                 onSwitchToTable={() => setTrackerMode("table")}
               />
             ))}
@@ -1850,10 +1925,7 @@ export default function App() {
           {activeView === "guide" && (
             <UserGuide
               onOpenNewProject={() => setNewProjectWizardOpen(true)}
-              onOpenAddTask={() => {
-                setEditingTask(null);
-                setTaskFormOpen(true);
-              }}
+              onOpenAddTask={openAddTaskModal}
               onOpenDeptManager={() => setDeptModalOpen(true)}
               onOpenResetModal={() => setActiveView("system-settings")}
               onGoToView={(v) => setActiveView(v)}
@@ -1905,6 +1977,8 @@ export default function App() {
       <TaskFormModal
         isOpen={taskFormOpen}
         editingTask={editingTask}
+        projects={isPlaceholderProject ? [] : projects}
+        activeProjectId={isPlaceholderProject ? "" : activeProjectId}
         existingTasks={tasks}
         departments={departments}
         teamMembers={teamMembers}

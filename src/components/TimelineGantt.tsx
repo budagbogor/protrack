@@ -22,6 +22,7 @@ interface TimelineGanttProps {
   projectConfig: ProjectConfig;
   onOpenUpdateModal: (task: ActionTask) => void;
   onOpenAddModal: () => void;
+  hasActiveProject?: boolean;
   onSwitchToTable: () => void;
 }
 
@@ -33,6 +34,7 @@ export function TimelineGantt({
   projectConfig,
   onOpenUpdateModal,
   onOpenAddModal,
+  hasActiveProject = true,
   onSwitchToTable,
 }: TimelineGanttProps) {
   const [groupBy, setGroupBy] = useState<"department" | "phase">("department");
@@ -196,8 +198,14 @@ export function TimelineGantt({
                       <span>Tidak ada rencana kerja.</span>
                       <button
                         type="button"
+                        disabled={!hasActiveProject}
+                        title={
+                          !hasActiveProject
+                            ? "Buat proyek utama terlebih dahulu melalui Mulai Project Baru"
+                            : undefined
+                        }
                         onClick={onOpenAddModal}
-                        className="text-xs font-medium text-blue-600 hover:underline"
+                        className="text-xs font-medium text-blue-600 hover:underline disabled:text-slate-400 disabled:no-underline disabled:cursor-not-allowed cursor-pointer"
                       >
                         + Tambah Rencana
                       </button>
