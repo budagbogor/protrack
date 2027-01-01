@@ -55,7 +55,11 @@ const FAQS = [
   },
   {
     q: "Bagaimana cara mengaktifkan fitur Agen AI (Multi-Provider)?",
-    a: "Klik tombol \"AI Key\" di bagian kanan atas untuk memilih salah satu dari 7 provider (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama), mengatur Base URL, menempel API Key (dienkripsi AES-256-GCM write-only), memilih model via Fetch Model, dan menguji koneksi sebelum menyimpan. Tanpa API key pun, mode peringatan berbasis aturan tetap berjalan.",
+    a: "Klik tombol \"AI Key\" di bagian kanan atas untuk memilih salah satu dari 7 provider (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama), mengatur Base URL, menempel API Key (dienkripsi AES-256-GCM write-only), memilih model via Fetch Model, dan menguji koneksi sebelum menyimpan. Anda juga dapat mengisi GEMINI_API_KEY langsung di file .env server agar berlaku global.",
+  },
+  {
+    q: "Bagaimana cara kerja Email Otomatis (Resend) & Autopilot?",
+    a: "Lengkapi alamat email setiap anggota tim di menu \"Member Proyek\", lalu isi RESEND_API_KEY di file .env server. Di menu Analisis & Pengingat, klik tombol \"Email & Autopilot\" untuk melakukan Uji Kirim Email, menjalankan Simulasi Autopilot (Dry Run), atau mengirim email HTML otomatis langsung dari server ke inbox PIC. Riwayat pengiriman dan proteksi anti-spam (maksimal 1x/hari untuk isu yang sama) tercatat otomatis di Neon DB.",
   },
 ];
 
@@ -96,7 +100,7 @@ export function UserGuide({
     {
       num: "04",
       title: "Cek Risiko & Kirim Pengingat",
-      desc: "Buka menu Analisis & Pengingat untuk melihat pekerjaan yang telat atau hampir jatuh tempo. Anda bisa langsung menyalin draf pesan pengingat WhatsApp/Email untuk PIC.",
+      desc: "Buka menu Analisis & Pengingat agar Agen AI memantau deviasi jadwal, pergeseran baseline, dan diskusi tim. Kirim pengingat langsung ke inbox PIC lewat Resend (atau autopilot terjadwal), notifikasi in-app, maupun draf WhatsApp.",
       icon: BellRing,
       actionLabel: "Buka Analisis & Pengingat",
       onAction: () => onGoToView("ai"),

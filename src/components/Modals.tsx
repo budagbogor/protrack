@@ -615,6 +615,7 @@ interface TaskFormModalProps {
   defaultDepartment: Department;
   projectConfig: ProjectConfig;
   onQuickAddDepartment: (name: string) => boolean;
+  onQuickAddMember?: (member: Omit<TeamMember, "id">) => void;
   onClose: () => void;
   onSubmit: (
     data: Omit<ActionTask, "id" | "logs" | "lastUpdatedAt" | "lastUpdatedBy">,
@@ -630,6 +631,7 @@ export function TaskFormModal({
   defaultDepartment,
   projectConfig,
   onQuickAddDepartment,
+  onQuickAddMember,
   onClose,
   onSubmit,
 }: TaskFormModalProps) {
@@ -649,12 +651,22 @@ export function TaskFormModal({
 
   const [addingDeptInline, setAddingDeptInline] = useState(false);
   const [newDeptName, setNewDeptName] = useState("");
+  const [addingPicInline, setAddingPicInline] = useState(false);
+  const [newPicName, setNewPicName] = useState("");
+  const [newPicRole, setNewPicRole] = useState("");
+  const [newPicEmail, setNewPicEmail] = useState("");
+  const [newPicPhone, setNewPicPhone] = useState("");
 
   useEffect(() => {
     if (isOpen) {
       setErrorMsg("");
       setAddingDeptInline(false);
       setNewDeptName("");
+      setAddingPicInline(false);
+      setNewPicName("");
+      setNewPicRole("");
+      setNewPicEmail("");
+      setNewPicPhone("");
       if (editingTask) {
         setTitle(editingTask.title);
         setDescription(editingTask.description);
@@ -719,6 +731,45 @@ export function TaskFormModal({
       setErrorMsg(`Departemen "${trimmed}" sudah terdaftar.`);
     }
   };
+
+  const handleInlineAddPic = () => {
+    const trimmed = newPicName.trim();
+    if (!trimmed) {
+      setErrorMsg("Nama PIC baru wajib diisi.");
+      return;
+    }
+    const trimmedEmail = newPicEmail.trim();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+      setErrorMsg("Format alamat email PIC tidak valid.");
+      return;
+    }
+    if (onQuickAddMember) {
+      const exists = teamMembers.some(
+        (m) => m.name.trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      if (!exists) {
+        onQuickAddMember({
+          name: trimmed,
+          role: newPicRole.trim() || "PIC Proyek",
+          department: department || departments[0] || "Operation",
+          email: trimmedEmail || undefined,
+          phone: newPicPhone.trim() || undefined,
+          capacityPct: 100,
+        });
+      }
+    }
+    setPic(trimmed);
+    setNewPicName("");
+    setNewPicRole("");
+    setNewPicEmail("");
+    setNewPicPhone("");
+    setAddingPicInline(false);
+    setErrorMsg("");
+  };
+
+  const matchedPicMember = teamMembers.find(
+    (m) => m.name.trim().toLowerCase() === pic.trim().toLowerCase()
+  );
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -860,42 +911,117 @@ export function TaskFormModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                PIC (Penanggung Jawab)
-              </label>
-              <input
-                type="text"
-                list="task-pic-datalist"
-                value={pic}
-                onChange={(e) => setPic(e.target.value)}
-                placeholder="Ketik nama atau pilih dari tim..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                required
-              />
-              <datalist id="task-pic-datalist">
-                {teamMembers.map((m) => (
-                  <option key={m.id} value={m.name}>
-                    {m.role} — {m.department}
-                  </option>
-                ))}
-              </datalist>
-              {teamMembers.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {teamMembers.slice(0, 8).map((m) => (
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-medium text-slate-700">
+                  PIC (Penanggung Jawab)
+                </label>
+                {onQuickAddMember && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingPicInline((v) => !v);
+                      if (!addingPicInline && pic.trim() && !matchedPicMember) {
+                        setNewPicName(pic.trim());
+                      }
+                    }}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-800 cursor-pointer"
+                  >
+                    {addingPicInline ? "Batal" : "+ PIC Baru"}
+                  </button>
+                )}
+              </div>
+
+              {addingPicInline ? (
+                <div className="p-2.5 rounded-lg border border-blue-300 bg-blue-50/50 space-y-2">
+                  <div className="grid grid-cols-1 gap-1.5">
+                    <input
+                      type="text"
+                      value={newPicName}
+                      onChange={(e) => setNewPicName(e.target.value)}
+                      placeholder="Nama lengkap PIC *"
+                      className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-blue-600"
+                    />
+                    <input
+                      type="text"
+                      value={newPicRole}
+                      onChange={(e) => setNewPicRole(e.target.value)}
+                      placeholder="Jabatan / Peran (opsional)"
+                      className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-blue-600"
+                    />
+                    <input
+                      type="email"
+                      value={newPicEmail}
+                      onChange={(e) => setNewPicEmail(e.target.value)}
+                      placeholder="Email (untuk Resend)"
+                      className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-blue-600"
+                    />
+                    <input
+                      type="text"
+                      value={newPicPhone}
+                      onChange={(e) => setNewPicPhone(e.target.value)}
+                      placeholder="No. WhatsApp (62812... / 0812...)"
+                      className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="flex justify-end">
                     <button
-                      key={m.id}
                       type="button"
-                      onClick={() => setPic(m.name)}
-                      className={`px-2 py-0.5 text-[10px] rounded-full border cursor-pointer ${
-                        pic === m.name
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-400"
-                      }`}
+                      onClick={handleInlineAddPic}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-md hover:bg-blue-700 cursor-pointer"
                     >
-                      {m.name}
+                      Simpan PIC
                     </button>
-                  ))}
+                  </div>
                 </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    list="task-pic-datalist"
+                    value={pic}
+                    onChange={(e) => setPic(e.target.value)}
+                    placeholder="Ketik nama atau pilih dari member..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    required
+                  />
+                  <datalist id="task-pic-datalist">
+                    {teamMembers.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.role} — {m.department}
+                      </option>
+                    ))}
+                  </datalist>
+                  {pic.trim() && (
+                    matchedPicMember ? (
+                      <div className="mt-1 text-[10px] text-emerald-700 font-mono truncate">
+                        {matchedPicMember.email || "Tanpa email"} ·{" "}
+                        {matchedPicMember.phone || "Tanpa WA"}
+                      </div>
+                    ) : (
+                      <div className="mt-1 text-[10px] text-amber-700">
+                        Kontak Email/WA belum tersimpan — klik &ldquo;+ PIC Baru&rdquo; atau lengkapi di menu Member Proyek.
+                      </div>
+                    )
+                  )}
+                  {teamMembers.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {teamMembers.slice(0, 8).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPic(m.name)}
+                          className={`px-2 py-0.5 text-[10px] rounded-full border cursor-pointer ${
+                            pic === m.name
+                              ? "bg-blue-600 text-white border-blue-600"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-400"
+                          }`}
+                        >
+                          {m.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>

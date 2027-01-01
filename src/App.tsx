@@ -38,8 +38,8 @@ import {
 import { NewProjectWizard } from "./components/NewProjectWizard";
 import { NeonAuthModal, type NeonSessionUser } from "./components/NeonAuthModal";
 import { NotificationDrawer } from "./components/NotificationDrawer";
+import { ProjectMembersView } from "./components/ProjectMembersView";
 import { ProjectSettings } from "./components/ProjectSettings";
-import { TeamResourceModal } from "./components/TeamResourceModal";
 import { TimelineGantt } from "./components/TimelineGantt";
 import { UserGuide } from "./components/UserGuide";
 import { authClient, getAccessToken } from "./lib/neonAuth";
@@ -195,7 +195,6 @@ export default function App() {
   const [realtimeStatus, setRealtimeStatus] = useState<string>("Tidak aktif");
   const [authRefreshKey, setAuthRefreshKey] = useState(0);
 
-  const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [aiProviderModalOpen, setAiProviderModalOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
   const [aiConfigStatus, setAiConfigStatus] = useState<PublicAiConfigStatus | null>(null);
@@ -387,7 +386,6 @@ export default function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (aiProviderModalOpen) setAiProviderModalOpen(false);
-        else if (teamModalOpen) setTeamModalOpen(false);
         else if (notifDrawerOpen) setNotifDrawerOpen(false);
         else if (neonModalOpen) setNeonModalOpen(false);
         else if (newProjectWizardOpen) setNewProjectWizardOpen(false);
@@ -404,7 +402,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     aiProviderModalOpen,
-    teamModalOpen,
     notifDrawerOpen,
     neonModalOpen,
     newProjectWizardOpen,
@@ -1033,14 +1030,23 @@ export default function App() {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
+    badgeTone?: "alert" | "neutral";
   }> = [
     { id: "dashboard", label: "Ringkasan Eksekutif", icon: LayoutDashboard },
     { id: "tracker", label: "Rencana Kerja", icon: ListTodo },
+    {
+      id: "members",
+      label: "Member Proyek",
+      icon: Users,
+      badge: teamMembers.length > 0 ? teamMembers.length : undefined,
+      badgeTone: "neutral",
+    },
     {
       id: "ai",
       label: "Analisis & Pengingat",
       icon: BellRing,
       badge: totalAlerts > 0 ? totalAlerts : undefined,
+      badgeTone: "alert",
     },
     { id: "settings", label: "Konfigurasi Proyek", icon: Settings },
     { id: "guide", label: "Panduan Sistem", icon: HelpCircle },
@@ -1053,6 +1059,8 @@ export default function App() {
       ? trackerMode === "gantt"
         ? "Timeline & Gantt"
         : "Daftar Rencana Kerja"
+      : activeView === "members"
+      ? "Member Proyek"
       : activeView === "ai"
       ? "Analisis & Pengingat"
       : activeView === "settings"
@@ -1236,7 +1244,13 @@ export default function App() {
                 <span className="truncate">{item.label}</span>
               </span>
               {item.badge !== undefined && (
-                <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-red-100 text-red-700 tabular-nums shrink-0">
+                <span
+                  className={`font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+                    item.badgeTone === "neutral"
+                      ? "bg-slate-100 text-slate-600"
+                      : "bg-red-100 text-red-700"
+                  }`}
+                >
                   {item.badge}
                 </span>
               )}
@@ -1247,23 +1261,6 @@ export default function App() {
 
       {/* Footer Utilities */}
       <div className="px-3 py-4 border-t border-slate-200 space-y-1.5 bg-slate-50/50">
-        <button
-          type="button"
-          onClick={() => {
-            setTeamModalOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <span className="flex items-center gap-2">
-            <Users className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>Kelola Tim &amp; PIC</span>
-          </span>
-          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-            {teamMembers.length}
-          </span>
-        </button>
-
         <button
           type="button"
           onClick={() => {
@@ -1593,8 +1590,22 @@ export default function App() {
               />
             ))}
 
+          {activeView === "members" && (
+            <ProjectMembersView
+              projectTitle={projectConfig.projectTitle}
+              members={teamMembers}
+              departments={departments}
+              tasks={tasks}
+              onAddMember={handleAddMember}
+              onUpdateMember={handleUpdateMember}
+              onDeleteMember={handleDeleteMember}
+              onOpenUpdateModal={(task) => setUpdatingTask(task)}
+            />
+          )}
+
           {activeView === "ai" && (
             <AiMonitoringPanel
+              projectId={activeProjectId}
               tasks={tasks}
               activeScope={activeScope}
               simulatedDate={simulatedDate}
@@ -1682,6 +1693,7 @@ export default function App() {
         }
         projectConfig={projectConfig}
         onQuickAddDepartment={handleAddDepartment}
+        onQuickAddMember={handleAddMember}
         onClose={() => {
           setTaskFormOpen(false);
           setEditingTask(null);
@@ -1729,17 +1741,6 @@ export default function App() {
         isOpen={aiProviderModalOpen}
         onClose={() => setAiProviderModalOpen(false)}
         onStatusChange={(next) => setAiConfigStatus(next)}
-      />
-
-      <TeamResourceModal
-        isOpen={teamModalOpen}
-        members={teamMembers}
-        departments={departments}
-        tasks={tasks}
-        onClose={() => setTeamModalOpen(false)}
-        onAddMember={handleAddMember}
-        onUpdateMember={handleUpdateMember}
-        onDeleteMember={handleDeleteMember}
       />
 
       <NotificationDrawer

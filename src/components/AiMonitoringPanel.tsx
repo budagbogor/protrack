@@ -4,15 +4,19 @@ import {
   AlertCircle,
   AlertTriangle,
   BellRing,
+  Bot,
   Check,
   Clock,
   Copy,
+  FlaskConical,
   KeyRound,
   ListChecks,
   Loader2,
   Mail,
+  MailCheck,
   MessageCircle,
   MessageSquare,
+  RefreshCw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -77,7 +81,49 @@ interface ChatMessage {
   content: string;
 }
 
+interface PublicEmailConfigStatus {
+  configured: boolean;
+  provider: "resend";
+  fromName: string;
+  fromAddress: string;
+  isSandboxSender: boolean;
+  managerEmailConfigured: boolean;
+  managerEmailMasked: string | null;
+  autopilotEnabled: boolean;
+  autopilotSendHour: number;
+  autopilotIntervalMinutes: number;
+  cronSecretConfigured: boolean;
+}
+
+interface EmailDispatchLogRow {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  recipientName: string;
+  recipientEmail: string;
+  department: string;
+  subject: string;
+  urgency: string;
+  triggerMode: "manual" | "batch" | "autopilot" | "test";
+  status: "sent" | "failed" | "skipped";
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+interface AutopilotCycleSummary {
+  ok: boolean;
+  dryRun: boolean;
+  projectsScanned: number;
+  emailsSent: number;
+  emailsPlanned: number;
+  emailsSkipped: number;
+  emailsFailed: number;
+  missingEmailPics: string[];
+  error?: string;
+}
+
 interface AiMonitoringPanelProps {
+  projectId?: string;
   tasks: ActionTask[];
   activeScope: RoleScope;
   simulatedDate: string;
@@ -165,6 +211,7 @@ const SUGGESTED_QUESTIONS = [
 ];
 
 export function AiMonitoringPanel({
+  projectId,
   tasks,
   activeScope,
   simulatedDate,
@@ -201,6 +248,20 @@ export function AiMonitoringPanel({
   const [agentData, setAgentData] = useState<AgentManageResult | null>(null);
   const [webhookSendingIdx, setWebhookSendingIdx] = useState<number | null>(null);
   const [pushedMsgNote, setPushedMsgNote] = useState<string | null>(null);
+  const [showEmailPanel, setShowEmailPanel] = useState(false);
+  const [emailConfig, setEmailConfig] = useState<PublicEmailConfigStatus | null>(null);
+  const [emailLogs, setEmailLogs] = useState<EmailDispatchLogRow[]>([]);
+  const [testEmailAddress, setTestEmailAddress] = useState("");
+  const [isTestingEmail, setIsTestingEmail] = useState(false);
+  const [emailPanelNotice, setEmailPanelNotice] = useState<{
+    tone: "ok" | "err" | "info";
+    text: string;
+  } | null>(null);
+  const [emailSendingIdx, setEmailSendingIdx] = useState<number | null>(null);
+  const [emailSentIndices, setEmailSentIndices] = useState<Record<number, boolean>>({});
+  const [isBatchEmailSending, setIsBatchEmailSending] = useState(false);
+  const [isAutopilotRunning, setIsAutopilotRunning] = useState(false);
+  const [autopilotSummary, setAutopilotSummary] = useState<AutopilotCycleSummary | null>(null);
   const [auditText, setAuditText] = useState<string>("");
   const [nextActionsText, setNextActionsText] = useState<string>("");
   const [remindersData, setRemindersData] =
@@ -211,6 +272,20 @@ export function AiMonitoringPanel({
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [aiStatus, setAiStatus] = useState<"checking" | "ready" | "unconfigured" | "offline">("checking");
+
+  const refreshEmailStatus = async () => {
+    try {
+      const res = await fetch("/api/email/status");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.config) setEmailConfig(data.config as PublicEmailConfigStatus);
+      if (Array.isArray(data?.recentLogs)) {
+        setEmailLogs(data.recentLogs as EmailDispatchLogRow[]);
+      }
+    } catch {
+      // Ignore transient network failure
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -224,6 +299,7 @@ export function AiMonitoringPanel({
         if (!active) return;
         setAiStatus("offline");
       });
+    void refreshEmailStatus();
     return () => {
       active = false;
     };
@@ -233,6 +309,7 @@ export function AiMonitoringPanel({
     setActiveMode("agent");
     setErrorMsg(null);
     setPushedMsgNote(null);
+    setEmailSentIndices({});
     setIsLoading(true);
     try {
       const response = await fetch("/api/ai/agent-manage", {
@@ -307,6 +384,153 @@ export function AiMonitoringPanel({
       setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim webhook.");
     } finally {
       setWebhookSendingIdx(null);
+    }
+  };
+
+  const handleSendTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = testEmailAddress.trim();
+    if (!target) return;
+    setIsTestingEmail(true);
+    setEmailPanelNotice(null);
+    try {
+      const res = await fetch("/api/email/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toEmail: target }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengirim email tes.");
+      setEmailPanelNotice({
+        tone: "ok",
+        text: `Email tes berhasil dikirim ke ${target} via Resend.`,
+      });
+      await refreshEmailStatus();
+    } catch (err) {
+      setEmailPanelNotice({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Gagal mengirim email tes.",
+      });
+      await refreshEmailStatus();
+    } finally {
+      setIsTestingEmail(false);
+    }
+  };
+
+  const handleRunAutopilot = async (dryRun: boolean) => {
+    setIsAutopilotRunning(true);
+    setEmailPanelNotice(null);
+    setAutopilotSummary(null);
+    try {
+      const res = await fetch("/api/email/autopilot-run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun }),
+      });
+      const data = (await res.json()) as AutopilotCycleSummary;
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Gagal menjalankan autopilot.");
+      }
+      setAutopilotSummary(data);
+      setEmailPanelNotice({
+        tone: "ok",
+        text: dryRun
+          ? `Simulasi selesai: ${data.projectsScanned} proyek dipindai, ${data.emailsPlanned} draf email terdeteksi.`
+          : `Autopilot selesai: ${data.emailsSent} email terkirim, ${data.emailsSkipped} dilewati (anti-spam), ${data.emailsFailed} gagal.`,
+      });
+      await refreshEmailStatus();
+    } catch (err) {
+      setEmailPanelNotice({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Gagal menjalankan autopilot.",
+      });
+    } finally {
+      setIsAutopilotRunning(false);
+    }
+  };
+
+  const sendSingleResendEmail = async (msg: AgentPushMessage, idx: number, toEmail: string) => {
+    setEmailSendingIdx(idx);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: projectId || "active-project",
+          projectTitle: projectConfig.projectTitle || "LaunchTrack",
+          recipientName: msg.recipientName,
+          recipientEmail: toEmail,
+          department: msg.department,
+          subject: msg.title,
+          message: msg.message,
+          urgency: msg.urgency,
+          taskIds: msg.taskIds,
+          force: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal mengirim email.");
+      setEmailSentIndices((prev) => ({ ...prev, [idx]: true }));
+      dispatchSinglePush(msg, ["in-app", "email"]);
+      setPushedMsgNote(`Email otomatis berhasil dikirim ke ${msg.recipientName} (${toEmail}).`);
+      await refreshEmailStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim email via Resend.");
+      await refreshEmailStatus();
+    } finally {
+      setEmailSendingIdx(null);
+    }
+  };
+
+  const sendAllResendEmails = async () => {
+    if (!agentData || agentData.pushMessages.length === 0) return;
+    setIsBatchEmailSending(true);
+    setErrorMsg(null);
+    try {
+      const items = agentData.pushMessages.map((msg) => {
+        const contact = findMemberContact(msg.recipientName);
+        return {
+          recipientName: msg.recipientName,
+          recipientEmail: contact?.email || "",
+          department: msg.department,
+          subject: msg.title,
+          message: msg.message,
+          urgency: msg.urgency,
+          taskIds: msg.taskIds,
+        };
+      });
+      const res = await fetch("/api/email/send-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: projectId || "active-project",
+          projectTitle: projectConfig.projectTitle || "LaunchTrack",
+          items,
+          force: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok && data.error) throw new Error(data.error);
+      const sentMap: Record<number, boolean> = {};
+      if (Array.isArray(data.results)) {
+        data.results.forEach((r: { status?: string }, i: number) => {
+          if (r.status === "sent") {
+            sentMap[i] = true;
+            dispatchSinglePush(agentData.pushMessages[i], ["in-app", "email"]);
+          }
+        });
+      }
+      setEmailSentIndices((prev) => ({ ...prev, ...sentMap }));
+      const missingCount = Array.isArray(data.missingEmail) ? data.missingEmail.length : 0;
+      setPushedMsgNote(
+        `Ringkasan email batch: ${data.sent || 0} terkirim, ${data.skipped || 0} dilewati (anti-spam), ${missingCount} belum ada email, ${data.failed || 0} gagal.`
+      );
+      await refreshEmailStatus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengirim email massal.");
+    } finally {
+      setIsBatchEmailSending(false);
     }
   };
 
@@ -633,6 +857,23 @@ export function AiMonitoringPanel({
                 <span>Provider &amp; Key</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmailPanel((prev) => !prev);
+                void refreshEmailStatus();
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                emailConfig?.configured
+                  ? "text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100"
+                  : "text-amber-700 bg-amber-50 border-amber-200 hover:bg-amber-100"
+              }`}
+            >
+              <MailCheck className="w-3 h-3" />
+              <span>
+                {emailConfig?.configured ? "Resend Siap" : "Email & Autopilot"}
+              </span>
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -708,6 +949,227 @@ export function AiMonitoringPanel({
         </div>
 
         <div className="p-5">
+          {showEmailPanel && (
+            <div className="mb-5 p-4 rounded-xl border border-slate-200 bg-slate-50/80 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-blue-700 shrink-0" />
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+                    Email Otomatis (Resend) &amp; Autopilot Lintas Proyek
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void refreshEmailStatus()}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Segarkan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailPanel(false)}
+                    className="px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Status Resend</div>
+                  <div className={`font-semibold ${emailConfig?.configured ? "text-emerald-700" : "text-amber-700"}`}>
+                    {emailConfig?.configured ? "API Key Aktif" : "RESEND_API_KEY Belum Diisi"}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {emailConfig?.fromName || "LaunchTrack AI Manager"} &lt;{emailConfig?.fromAddress || "onboarding@resend.dev"}&gt;
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Ringkasan Manajer</div>
+                  <div className="font-semibold text-slate-800">
+                    {emailConfig?.managerEmailConfigured
+                      ? `Aktif (${emailConfig.managerEmailMasked})`
+                      : "Belum Diatur (Opsional)"}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Atur MANAGER_EMAIL di file .env
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Jadwal Autopilot</div>
+                  <div className="font-semibold text-slate-800">
+                    {emailConfig?.autopilotEnabled
+                      ? `Aktif (Sen–Jum >= ${String(emailConfig.autopilotSendHour).padStart(2, "0")}:00)`
+                      : "Manual / Siap Cron Vercel"}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {emailConfig?.cronSecretConfigured ? "CRON_SECRET aktif" : "Anti-spam 1x/hari aktif di Neon DB"}
+                  </div>
+                </div>
+              </div>
+
+              {emailConfig?.isSandboxSender && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                  <strong>Info Sandbox Resend:</strong> Pengirim saat ini memakai{" "}
+                  <code className="font-mono bg-amber-100 px-1 rounded">onboarding@resend.dev</code>.
+                  Tanpa domain terverifikasi, Resend hanya mengizinkan pengiriman tes ke alamat email pemilik akun Resend Anda.
+                  Untuk mengirim ke seluruh email PIC, verifikasi domain di dashboard Resend lalu ubah{" "}
+                  <code className="font-mono bg-amber-100 px-1 rounded">EMAIL_FROM_ADDRESS</code> di file <code className="font-mono">.env</code>.
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <form
+                  onSubmit={(e) => void handleSendTestEmail(e)}
+                  className="p-3 rounded-lg bg-white border border-slate-200 space-y-2"
+                >
+                  <div className="text-xs font-semibold text-slate-800">Uji Kirim Email (Resend)</div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={testEmailAddress}
+                      onChange={(e) => setTestEmailAddress(e.target.value)}
+                      placeholder="Masukkan email tujuan uji coba..."
+                      className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isTestingEmail}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {isTestingEmail ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      Kirim Email Tes
+                    </button>
+                  </div>
+                </form>
+
+                <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2">
+                  <div className="text-xs font-semibold text-slate-800">
+                    Autopilot Lintas Proyek (Neon DB)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isAutopilotRunning}
+                      onClick={() => void handleRunAutopilot(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      {isAutopilotRunning ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FlaskConical className="w-3.5 h-3.5" />
+                      )}
+                      Simulasi Autopilot (Dry Run)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAutopilotRunning || !emailConfig?.configured}
+                      onClick={() => void handleRunAutopilot(false)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      {isAutopilotRunning ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="w-3.5 h-3.5" />
+                      )}
+                      Jalankan &amp; Kirim Email
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {emailPanelNotice && (
+                <div
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
+                    emailPanelNotice.tone === "ok"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : emailPanelNotice.tone === "err"
+                      ? "bg-red-50 border-red-200 text-red-800"
+                      : "bg-blue-50 border-blue-200 text-blue-800"
+                  }`}
+                >
+                  {emailPanelNotice.text}
+                </div>
+              )}
+
+              {autopilotSummary && (
+                <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs flex flex-wrap gap-x-4 gap-y-1 text-slate-700">
+                  <span>Proyek dipindai: <strong>{autopilotSummary.projectsScanned}</strong></span>
+                  <span>Draf terdeteksi: <strong>{autopilotSummary.emailsPlanned}</strong></span>
+                  <span>Terkirim: <strong className="text-emerald-700">{autopilotSummary.emailsSent}</strong></span>
+                  <span>Anti-spam (skip): <strong>{autopilotSummary.emailsSkipped}</strong></span>
+                  <span>Gagal: <strong className="text-red-700">{autopilotSummary.emailsFailed}</strong></span>
+                  {autopilotSummary.missingEmailPics.length > 0 && (
+                    <span className="text-amber-700 w-full">
+                      PIC belum punya email: {autopilotSummary.missingEmailPics.join(", ")}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Riwayat Pengiriman Email Terakhir ({emailLogs.length})
+                </div>
+                {emailLogs.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">
+                    Belum ada riwayat pengiriman email tercatat di Neon DB.
+                  </p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                    {emailLogs.slice(0, 10).map((log) => (
+                      <div
+                        key={log.id}
+                        className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-slate-800 truncate">
+                            {log.recipientName}{" "}
+                            <span className="font-normal text-slate-500">
+                              &lt;{log.recipientEmail}&gt;
+                            </span>
+                          </div>
+                          <div className="text-slate-500 truncate">{log.subject}</div>
+                          {log.errorMessage && (
+                            <div className="text-red-600 truncate">{log.errorMessage}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase text-[10px] font-mono">
+                            {log.triggerMode}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              log.status === "sent"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : log.status === "failed"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                          >
+                            {log.status === "sent"
+                              ? "Terkirim"
+                              : log.status === "failed"
+                              ? "Gagal"
+                              : "Dilewati"}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="mb-4 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -810,22 +1272,41 @@ export function AiMonitoringPanel({
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
                       Push Message &amp; Reminder Anggota Tim ({agentData.pushMessages.length})
                     </h3>
-                    {agentData.pushMessages.length > 0 && onPushNotification && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          agentData.pushMessages.forEach((m) =>
-                            dispatchSinglePush(m, ["in-app", "browser"])
-                          );
-                          setPushedMsgNote(
-                            `${agentData.pushMessages.length} push notifikasi dikirim ke panel notifikasi tim.`
-                          );
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
-                      >
-                        <BellRing className="w-3.5 h-3.5" />
-                        <span>Push Semua ke Tim</span>
-                      </button>
+                    {agentData.pushMessages.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {emailConfig?.configured && (
+                          <button
+                            type="button"
+                            disabled={isBatchEmailSending}
+                            onClick={() => void sendAllResendEmails()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            {isBatchEmailSending ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Mail className="w-3.5 h-3.5" />
+                            )}
+                            <span>Kirim Email ke Semua PIC</span>
+                          </button>
+                        )}
+                        {onPushNotification && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              agentData.pushMessages.forEach((m) =>
+                                dispatchSinglePush(m, ["in-app", "browser"])
+                              );
+                              setPushedMsgNote(
+                                `${agentData.pushMessages.length} push notifikasi dikirim ke panel notifikasi tim.`
+                              );
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                          >
+                            <BellRing className="w-3.5 h-3.5" />
+                            <span>Push Semua ke Tim</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -857,6 +1338,15 @@ export function AiMonitoringPanel({
                                 </div>
                                 <div className="text-[11px] font-medium text-slate-600">
                                   {msg.title}
+                                </div>
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  {contact?.email ? (
+                                    <span>Email: {contact.email}</span>
+                                  ) : (
+                                    <span className="text-amber-700">
+                                      Email belum diisi (atur di menu Member Proyek)
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                               <span
@@ -896,13 +1386,37 @@ export function AiMonitoringPanel({
                                 <MessageCircle className="w-3 h-3" />
                                 WhatsApp
                               </a>
-                              <a
-                                href={mailHref}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
-                              >
-                                <Mail className="w-3 h-3" />
-                                Email
-                              </a>
+                              {emailConfig?.configured && contact?.email ? (
+                                <button
+                                  type="button"
+                                  disabled={emailSendingIdx === idx}
+                                  onClick={() =>
+                                    void sendSingleResendEmail(msg, idx, contact.email!)
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border cursor-pointer disabled:opacity-50 ${
+                                    emailSentIndices[idx]
+                                      ? "text-emerald-800 bg-emerald-50 border-emerald-200"
+                                      : "text-white bg-blue-600 border-blue-600 hover:bg-blue-700"
+                                  }`}
+                                >
+                                  {emailSendingIdx === idx ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : emailSentIndices[idx] ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <Mail className="w-3 h-3" />
+                                  )}
+                                  {emailSentIndices[idx] ? "Terkirim" : "Kirim Email (Resend)"}
+                                </button>
+                              ) : (
+                                <a
+                                  href={mailHref}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  Buka Mail App
+                                </a>
+                              )}
                               {aiConfigStatus?.webhookConfigured && (
                                 <button
                                   type="button"

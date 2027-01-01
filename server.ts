@@ -1,10 +1,26 @@
 import dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
 dotenv.config();
+import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createNeonRouter } from "./server/neonRoutes";
+import {
+  formatEnhancedTaskLine,
+  runAutopilotCycle,
+  type EnhancedCommentPayload,
+} from "./server/autopilotAgent";
+import {
+  buildProfessionalEmailHtml,
+  computeEmailFingerprint,
+  getEmailConfigStatus,
+  getRecentEmailLogs,
+  hasSentFingerprint,
+  isValidEmail,
+  recordEmailDispatchLog,
+  sendResendEmail,
+} from "./server/emailService";
 import {
   clearAiVault,
   fetchProviderModels,
@@ -73,11 +89,14 @@ interface ActionTaskPayload {
   pic: string;
   startDate: string;
   deadline: string;
+  baselineStartDate?: string;
+  baselineDeadline?: string;
   progress: number;
   status: string;
   priority: string;
   lastUpdateNote: string;
   blockerNote?: string;
+  comments?: EnhancedCommentPayload[];
 }
 
 interface DiagnosticBucketsPayload {
@@ -119,22 +138,34 @@ function sanitizeTaskList(raw: unknown): ActionTaskPayload[] {
       pic: sanitizeText(t.pic || "-", 100),
       startDate: ISO_DATE_RE.test(String(t.startDate || "")) ? String(t.startDate) : "-",
       deadline: ISO_DATE_RE.test(String(t.deadline || "")) ? String(t.deadline) : "-",
+      baselineStartDate: ISO_DATE_RE.test(String(t.baselineStartDate || ""))
+        ? String(t.baselineStartDate)
+        : undefined,
+      baselineDeadline: ISO_DATE_RE.test(String(t.baselineDeadline || ""))
+        ? String(t.baselineDeadline)
+        : undefined,
       progress: Number.isFinite(Number(t.progress)) ? Math.min(100, Math.max(0, Number(t.progress))) : 0,
       status: sanitizeText(t.status || "Not Started", 40),
       priority: sanitizeText(t.priority || "Sedang", 30),
       lastUpdateNote: sanitizeText(t.lastUpdateNote || "-", 400),
       blockerNote: t.blockerNote ? sanitizeText(t.blockerNote, 400) : undefined,
+      comments: Array.isArray(t.comments)
+        ? t.comments.slice(-3).map((c) => {
+            const raw = (c && typeof c === "object" ? c : {}) as Partial<EnhancedCommentPayload>;
+            return {
+              authorName: sanitizeText(raw.authorName || "Tim", 80),
+              kind: sanitizeText(raw.kind || "response", 24),
+              message: sanitizeText(raw.message || "", 240),
+              createdAt: raw.createdAt ? sanitizeText(raw.createdAt, 40) : undefined,
+            };
+          })
+        : undefined,
     };
   });
 }
 
 function formatTasksForPrompt(tasks: ActionTaskPayload[]): string {
-  return tasks
-    .map(
-      (t) =>
-        `- [${t.id}] "${t.title}" | Dept: ${t.department} | Fase: ${t.phase || "Eksekusi"} | PIC: ${t.pic} | Jadwal: ${t.startDate} s.d. ${t.deadline} | Progress: ${t.progress}% | Status: ${t.status} | Prioritas: ${t.priority} | Catatan: ${t.lastUpdateNote || "-"}${t.blockerNote ? ` | Kendala/Blocker: ${t.blockerNote}` : ""}`
-    )
-    .join("\n");
+  return tasks.map(formatEnhancedTaskLine).join("\n");
 }
 
 function formatAiError(err: unknown): { status: number; message: string } {
@@ -710,6 +741,315 @@ ${taskSummary}`;
   // Neon Postgres, Auth & Realtime API routes
   app.use("/api/neon", createNeonRouter());
 
+  // Email Otomatis (Resend) & Autopilot Agent routes
+  const getTodayIsoLocal = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+  };
+
+  app.get("/api/email/status", async (_req, res) => {
+    const recentLogs = await getRecentEmailLogs(15);
+    res.json({
+      config: getEmailConfigStatus(),
+      recentLogs,
+    });
+  });
+
+  app.post("/api/email/test", aiRateLimiter, async (req, res) => {
+    const toEmail = sanitizeText(req.body?.toEmail || "", 254);
+    if (!isValidEmail(toEmail)) {
+      res.status(400).json({ error: "Alamat email tujuan uji coba tidak valid." });
+      return;
+    }
+
+    const subject = "[LaunchTrack] Uji Koneksi Email Otomatis (Resend)";
+    const text =
+      "Halo,\n\nEmail ini adalah pengujian koneksi pengiriman email otomatis dari LaunchTrack AI Project Manager menggunakan Resend.\n\nJika Anda menerima pesan ini, konfigurasi Resend sudah berjalan dengan baik.";
+    const html = buildProfessionalEmailHtml({
+      projectTitle: "Uji Koneksi Sistem",
+      recipientName: toEmail,
+      urgency: "Info",
+      title: "Koneksi Email Resend Berhasil",
+      message:
+        "Email ini dikirim secara otomatis dari server LaunchTrack untuk memverifikasi konfigurasi Resend API Key.\n\nSistem kini siap mengirimkan pengingat proyek dan ringkasan harian ke tim Anda.",
+      isDigest: false,
+    });
+
+    const sendRes = await sendResendEmail({
+      to: toEmail,
+      subject,
+      text,
+      html,
+    });
+
+    const fp = computeEmailFingerprint({
+      projectId: "system-test",
+      recipientEmail: toEmail,
+      urgency: "info",
+      taskIds: [`test-${Date.now()}`],
+      dateIso: getTodayIsoLocal(),
+      scopeTag: "test",
+    });
+
+    await recordEmailDispatchLog({
+      projectId: "system-test",
+      projectTitle: "Uji Koneksi Sistem",
+      recipientName: toEmail,
+      recipientEmail: toEmail,
+      department: "Sistem",
+      subject,
+      urgency: "Info",
+      taskIds: [],
+      fingerprint: fp,
+      triggerMode: "test",
+      status: sendRes.ok ? "sent" : "failed",
+      providerMessageId: sendRes.messageId ?? null,
+      errorMessage: sendRes.error ?? null,
+    });
+
+    if (!sendRes.ok) {
+      res.status(sendRes.statusCode || 400).json({ error: sendRes.error || "Gagal mengirim email tes." });
+      return;
+    }
+    res.json({ ok: true, messageId: sendRes.messageId || null, toEmail });
+  });
+
+  app.post("/api/email/send", aiRateLimiter, async (req, res) => {
+    const projectId = sanitizeText(req.body?.projectId || "active-project", 100);
+    const projectTitle = sanitizeText(req.body?.projectTitle || "LaunchTrack", 140);
+    const recipientName = sanitizeText(req.body?.recipientName || "PIC", 120);
+    const recipientEmail = sanitizeText(req.body?.recipientEmail || "", 254);
+    const department = sanitizeText(req.body?.department || "", 80);
+    const subjectTitle = sanitizeText(req.body?.subject || `Pengingat ${projectTitle}`, 180);
+    const message = sanitizeText(req.body?.message || "", 4000);
+    const rawUrgency = String(req.body?.urgency || "Sedang");
+    const urgency: "Tinggi" | "Sedang" | "Rendah" =
+      rawUrgency === "Tinggi" || rawUrgency === "Rendah" ? rawUrgency : "Sedang";
+    const taskIds = Array.isArray(req.body?.taskIds)
+      ? req.body.taskIds.map((id: unknown) => sanitizeText(id, 40)).filter(Boolean).slice(0, 30)
+      : [];
+    const force = req.body?.force !== false;
+
+    if (!isValidEmail(recipientEmail)) {
+      res.status(400).json({
+        error: `Alamat email PIC "${recipientName}" belum valid. Perbarui email di menu Kelola Tim & PIC.`,
+      });
+      return;
+    }
+    if (!message) {
+      res.status(400).json({ error: "Isi pesan email wajib tersedia." });
+      return;
+    }
+
+    const fullSubject = subjectTitle.startsWith("[LaunchTrack]")
+      ? subjectTitle
+      : `[LaunchTrack] ${subjectTitle}`;
+    const fingerprint = computeEmailFingerprint({
+      projectId,
+      recipientEmail,
+      urgency,
+      taskIds,
+      dateIso: getTodayIsoLocal(),
+      scopeTag: "pic",
+    });
+
+    if (!force && (await hasSentFingerprint(fingerprint))) {
+      res.json({ ok: true, skipped: true, reason: "Sudah terkirim hari ini (proteksi anti-spam)." });
+      return;
+    }
+
+    const html = buildProfessionalEmailHtml({
+      projectTitle,
+      recipientName,
+      department,
+      urgency,
+      title: subjectTitle,
+      message,
+      taskIds,
+    });
+
+    const sendRes = await sendResendEmail({
+      to: recipientEmail,
+      subject: fullSubject,
+      text: message,
+      html,
+    });
+
+    await recordEmailDispatchLog({
+      projectId,
+      projectTitle,
+      recipientName,
+      recipientEmail,
+      department,
+      subject: fullSubject,
+      urgency,
+      taskIds,
+      fingerprint,
+      triggerMode: "manual",
+      status: sendRes.ok ? "sent" : "failed",
+      providerMessageId: sendRes.messageId ?? null,
+      errorMessage: sendRes.error ?? null,
+    });
+
+    if (!sendRes.ok) {
+      res.status(sendRes.statusCode || 400).json({ error: sendRes.error || "Gagal mengirim email." });
+      return;
+    }
+    res.json({ ok: true, skipped: false, messageId: sendRes.messageId || null });
+  });
+
+  app.post("/api/email/send-batch", aiRateLimiter, async (req, res) => {
+    const projectId = sanitizeText(req.body?.projectId || "active-project", 100);
+    const projectTitle = sanitizeText(req.body?.projectTitle || "LaunchTrack", 140);
+    const force = Boolean(req.body?.force);
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 50) : [];
+
+    if (rawItems.length === 0) {
+      res.status(400).json({ error: "Daftar penerima email kosong." });
+      return;
+    }
+
+    const dateIso = getTodayIsoLocal();
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    const missingEmail: string[] = [];
+    const results: Array<{
+      recipientName: string;
+      email: string | null;
+      status: "sent" | "skipped" | "failed" | "missing_email";
+      error?: string;
+    }> = [];
+
+    for (const raw of rawItems) {
+      const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const recipientName = sanitizeText(item.recipientName || "PIC", 120);
+      const recipientEmail = sanitizeText(item.recipientEmail || "", 254);
+      const department = sanitizeText(item.department || "", 80);
+      const subjectTitle = sanitizeText(item.subject || `Pengingat ${projectTitle}`, 180);
+      const message = sanitizeText(item.message || "", 4000);
+      const rawUrgency = String(item.urgency || "Sedang");
+      const urgency: "Tinggi" | "Sedang" | "Rendah" =
+        rawUrgency === "Tinggi" || rawUrgency === "Rendah" ? rawUrgency : "Sedang";
+      const taskIds = Array.isArray(item.taskIds)
+        ? item.taskIds.map((id: unknown) => sanitizeText(id, 40)).filter(Boolean).slice(0, 30)
+        : [];
+
+      if (!recipientEmail || !isValidEmail(recipientEmail)) {
+        missingEmail.push(recipientName);
+        results.push({ recipientName, email: null, status: "missing_email" });
+        continue;
+      }
+
+      const fullSubject = subjectTitle.startsWith("[LaunchTrack]")
+        ? subjectTitle
+        : `[LaunchTrack] ${subjectTitle}`;
+      const fingerprint = computeEmailFingerprint({
+        projectId,
+        recipientEmail,
+        urgency,
+        taskIds,
+        dateIso,
+        scopeTag: "pic",
+      });
+
+      if (!force && (await hasSentFingerprint(fingerprint))) {
+        skipped += 1;
+        results.push({ recipientName, email: recipientEmail, status: "skipped" });
+        continue;
+      }
+
+      const html = buildProfessionalEmailHtml({
+        projectTitle,
+        recipientName,
+        department,
+        urgency,
+        title: subjectTitle,
+        message,
+        taskIds,
+      });
+
+      const sendRes = await sendResendEmail({
+        to: recipientEmail,
+        subject: fullSubject,
+        text: message,
+        html,
+      });
+
+      await recordEmailDispatchLog({
+        projectId,
+        projectTitle,
+        recipientName,
+        recipientEmail,
+        department,
+        subject: fullSubject,
+        urgency,
+        taskIds,
+        fingerprint,
+        triggerMode: "batch",
+        status: sendRes.ok ? "sent" : "failed",
+        providerMessageId: sendRes.messageId ?? null,
+        errorMessage: sendRes.error ?? null,
+      });
+
+      if (sendRes.ok) {
+        sent += 1;
+        results.push({ recipientName, email: recipientEmail, status: "sent" });
+      } else {
+        failed += 1;
+        results.push({
+          recipientName,
+          email: recipientEmail,
+          status: "failed",
+          error: sendRes.error,
+        });
+      }
+    }
+
+    res.json({ ok: failed === 0, sent, skipped, failed, missingEmail, results });
+  });
+
+  app.post("/api/email/autopilot-run", aiRateLimiter, async (req, res) => {
+    const dryRun = Boolean(req.body?.dryRun);
+    const forceBypassAntiSpam = Boolean(req.body?.forceBypassAntiSpam);
+    const projectIdFilter =
+      typeof req.body?.projectId === "string" && req.body.projectId.trim()
+        ? sanitizeText(req.body.projectId, 100)
+        : undefined;
+    const result = await runAutopilotCycle({
+      triggerMode: "manual",
+      projectIdFilter,
+      dryRun,
+      forceBypassAntiSpam,
+    });
+    res.status(result.ok ? 200 : 500).json(result);
+  });
+
+  app.get("/api/autopilot/cron", async (req, res) => {
+    const expectedSecret = (process.env.CRON_SECRET || "").trim();
+    if (expectedSecret) {
+      const authHeader = req.headers.authorization || "";
+      const provided = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const expectedBuf = Buffer.from(expectedSecret, "utf8");
+      const providedBuf = Buffer.from(provided, "utf8");
+      const matched =
+        expectedBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, providedBuf);
+      if (!matched) {
+        res.status(401).json({ error: "Unauthorized cron trigger." });
+        return;
+      }
+    }
+    const result = await runAutopilotCycle({
+      triggerMode: "autopilot",
+      dryRun: false,
+      forceBypassAntiSpam: false,
+    });
+    res.status(result.ok ? 200 : 500).json(result);
+  });
+
   // Handle malformed JSON bodies cleanly
   app.use((err: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
     if (err instanceof SyntaxError && err.status === 400) {
@@ -736,9 +1076,38 @@ ${taskSummary}`;
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     const ai = getAiConfigStatus();
+    const emailCfg = getEmailConfigStatus();
     console.log(
-      `LaunchTrack server running on http://localhost:${PORT} (AI: ${ai.configured ? `${ai.providerLabel} / ${ai.model}` : "belum dikonfigurasi"})`
+      `LaunchTrack server running on http://localhost:${PORT} (AI: ${ai.configured ? `${ai.providerLabel} / ${ai.model}` : "belum dikonfigurasi"} | Resend: ${emailCfg.configured ? `siap (${emailCfg.fromAddress})` : "belum dikonfigurasi"} | Autopilot: ${emailCfg.autopilotEnabled ? `aktif @${emailCfg.autopilotSendHour}:00` : "nonaktif"})`
     );
+
+    if (emailCfg.autopilotEnabled) {
+      const intervalMs = emailCfg.autopilotIntervalMinutes * 60_000;
+      let autopilotRunning = false;
+      const timer = setInterval(async () => {
+        if (autopilotRunning) return;
+        const now = new Date();
+        const day = now.getDay(); // 0=Sun, 6=Sat
+        if (day === 0 || day === 6) return;
+        if (now.getHours() < emailCfg.autopilotSendHour) return;
+        autopilotRunning = true;
+        try {
+          const result = await runAutopilotCycle({
+            triggerMode: "autopilot",
+            dryRun: false,
+            forceBypassAntiSpam: false,
+          });
+          console.log(
+            `[Autopilot] Dipindai: ${result.projectsScanned} proyek, terkirim: ${result.emailsSent}, dilewati anti-spam: ${result.emailsSkipped}, gagal: ${result.emailsFailed}`
+          );
+        } catch (err) {
+          console.error("[Autopilot] Gagal:", err instanceof Error ? err.message : err);
+        } finally {
+          autopilotRunning = false;
+        }
+      }, intervalMs);
+      timer.unref();
+    }
   });
 
   const shutdown = (signal: string) => {

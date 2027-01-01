@@ -45,9 +45,33 @@ async function migrate() {
       );
 
       CREATE INDEX IF NOT EXISTS tasks_user_project_idx ON tasks (user_id, project_id);
+
+      CREATE TABLE IF NOT EXISTS email_dispatch_logs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        project_title TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        recipient_email TEXT NOT NULL,
+        department TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL,
+        urgency TEXT NOT NULL DEFAULT 'Sedang',
+        task_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+        fingerprint TEXT NOT NULL,
+        trigger_mode TEXT NOT NULL,
+        status TEXT NOT NULL,
+        provider_message_id TEXT,
+        error_message TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+
+      CREATE INDEX IF NOT EXISTS email_dispatch_logs_project_idx
+        ON email_dispatch_logs (project_id, created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS email_dispatch_logs_fingerprint_idx
+        ON email_dispatch_logs (fingerprint, created_at DESC);
     `);
     console.log(
-      "Migration completed: projects (with team_members & notifications) & tasks tables ready (RLS disabled for Realtime compatibility)."
+      "Migration completed: projects, tasks & email_dispatch_logs tables ready (RLS disabled for Realtime compatibility)."
     );
   } finally {
     client.release();
