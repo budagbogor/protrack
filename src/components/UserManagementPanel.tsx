@@ -486,18 +486,23 @@ export function UserManagementPanel({
         </div>
 
         {/* Right column: Users Table */}
-        <div className="xl:col-span-7 space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" />
-            <span>Daftar Akun Terdaftar ({users.length})</span>
-          </div>
-          {users.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
-              Memuat atau belum ada akun lain.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
-              {users.map((u) => {
+        {(() => {
+          const visibleUsers = isSuperAdmin
+            ? users
+            : users.filter((u) => u.role !== "super_admin");
+          return (
+            <div className="xl:col-span-7 space-y-3">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" />
+                <span>Daftar Akun Terdaftar ({visibleUsers.length})</span>
+              </div>
+              {visibleUsers.length === 0 ? (
+                <p className="text-xs text-slate-500 py-6 px-4 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                  Memuat atau belum ada akun lain.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
+                  {visibleUsers.map((u) => {
                 const isSelf = u.id === currentUser.id;
                 const canManageTarget =
                   isSuperAdmin ||
@@ -596,6 +601,8 @@ export function UserManagementPanel({
             </div>
           )}
         </div>
+          );
+        })()}
       </div>
     </section>
   );

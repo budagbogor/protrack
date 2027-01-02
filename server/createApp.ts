@@ -439,10 +439,14 @@ export function createApiApp(): express.Express {
   app.get(
     "/api/auth/users",
     requireRoles(["super_admin", "admin"]),
-    async (_req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
         const users = await listAppUsers();
-        res.json({ users });
+        const visibleUsers =
+          req.appUser?.role === "super_admin"
+            ? users
+            : users.filter((u) => u.role !== "super_admin");
+        res.json({ users: visibleUsers });
       } catch (err) {
         res.status(500).json({
           error: err instanceof Error ? err.message : "Gagal memuat daftar pengguna.",
@@ -1189,6 +1193,7 @@ ${taskSummary}`;
         scope,
         clientProjects,
         todayIso,
+        viewerRole: req.appUser?.role,
       });
 
       const aiStatus = getAiConfigStatus();

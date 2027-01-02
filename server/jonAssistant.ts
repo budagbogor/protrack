@@ -218,6 +218,7 @@ export async function buildJonDatabaseContext(options: {
   scope: "active" | "all";
   clientProjects?: unknown[];
   todayIso: string;
+  viewerRole?: string;
 }): Promise<{ contextText: string; stats: JonContextStats; quickSummary: string }> {
   const ownerId = options.ownerId || "workspace-default";
   const clientList = normalizeClientProjects(options.clientProjects);
@@ -268,12 +269,14 @@ export async function buildJonDatabaseContext(options: {
           updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : "",
         }));
 
-      userRows = usrRes.rows.map((u) => ({
-        name: cleanStr(u.name, 100),
-        role: cleanStr(u.role, 30),
-        department: cleanStr(u.department, 80),
-        is_active: Boolean(u.is_active),
-      }));
+      userRows = usrRes.rows
+        .map((u) => ({
+          name: cleanStr(u.name, 100),
+          role: cleanStr(u.role, 30),
+          department: cleanStr(u.department, 80),
+          is_active: Boolean(u.is_active),
+        }))
+        .filter((u) => options.viewerRole === "super_admin" || u.role !== "super_admin");
 
       // Dispatch logs are optional tables; tolerate absence cleanly
       const [emRes, waRes] = await Promise.all([
