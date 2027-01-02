@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import type { ActionTask, TeamMember } from "../types/actionPlan";
+import { NumericInput } from "./NumericInput";
 
 interface TeamResourceModalProps {
   isOpen: boolean;
@@ -156,12 +157,14 @@ export function TeamResourceModal({
                 className="sm:col-span-4 h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
               />
               <div className="sm:col-span-3 flex gap-2">
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={10}
                   max={100}
                   value={capacityPct}
-                  onChange={(e) => setCapacityPct(Number(e.target.value))}
+                  fallbackValue={100}
+                  placeholder="100"
+                  onValueChange={setCapacityPct}
                   title="Kapasitas alokasi (%)"
                   className="w-16 h-9 px-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
                 />

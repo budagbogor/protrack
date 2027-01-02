@@ -13,6 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { NumericInput } from "./NumericInput";
 import type { ActionTask, AppSessionUser, TeamMember } from "../types/actionPlan";
 import { UserManagementPanel, type UserPrefillData } from "./UserManagementPanel";
 
@@ -427,13 +428,15 @@ export function ProjectMembersView({
               >
                 Alokasi (%)
               </label>
-              <input
+              <NumericInput
                 id="member-capacity-input"
-                type="number"
+                integer
                 min={10}
                 max={100}
                 value={capacityPct}
-                onChange={(e) => setCapacityPct(Number(e.target.value))}
+                fallbackValue={100}
+                placeholder="100"
+                onValueChange={setCapacityPct}
                 className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
               />
             </div>
@@ -589,15 +592,16 @@ export function ProjectMembersView({
                           placeholder="No. WhatsApp"
                           className="h-8 px-2.5 text-xs bg-white border border-slate-300 rounded-md"
                         />
-                        <input
-                          type="number"
+                        <NumericInput
+                          integer
                           min={10}
                           max={100}
                           value={editDraft.capacityPct ?? 100}
-                          onChange={(e) =>
+                          fallbackValue={100}
+                          onValueChange={(next) =>
                             setEditDraft({
                               ...editDraft,
-                              capacityPct: Number(e.target.value),
+                              capacityPct: next,
                             })
                           }
                           placeholder="Alokasi %"

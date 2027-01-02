@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { NumericInput } from "./NumericInput";
 import {
   Building2,
   Calendar,
@@ -538,15 +539,15 @@ export function ProjectSettings({
             >
               Peringatan Tenggat (H-N Hari)
             </label>
-            <input
+            <NumericInput
               id="cfg-duesoon"
-              type="number"
+              integer
               min={1}
               max={60}
               value={form.dueSoonDays}
-              onChange={(e) =>
-                updateField("dueSoonDays", Number(e.target.value) || 1)
-              }
+              fallbackValue={3}
+              placeholder="3"
+              onValueChange={(next) => updateField("dueSoonDays", next)}
               className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
             />
           </div>
@@ -558,15 +559,15 @@ export function ProjectSettings({
             >
               Toleransi Keterlambatan (%)
             </label>
-            <input
+            <NumericInput
               id="cfg-behind"
-              type="number"
+              integer
               min={5}
               max={50}
               value={form.behindTolerancePct}
-              onChange={(e) =>
-                updateField("behindTolerancePct", Number(e.target.value) || 5)
-              }
+              fallbackValue={15}
+              placeholder="15"
+              onValueChange={(next) => updateField("behindTolerancePct", next)}
               className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
             />
           </div>
@@ -578,15 +579,15 @@ export function ProjectSettings({
             >
               Jendela Critical Path (Hari)
             </label>
-            <input
+            <NumericInput
               id="cfg-critical"
-              type="number"
+              integer
               min={1}
               max={60}
               value={form.criticalWindowDays}
-              onChange={(e) =>
-                updateField("criticalWindowDays", Number(e.target.value) || 1)
-              }
+              fallbackValue={7}
+              placeholder="7"
+              onValueChange={(next) => updateField("criticalWindowDays", next)}
               className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
             />
           </div>

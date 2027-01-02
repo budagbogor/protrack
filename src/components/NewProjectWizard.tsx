@@ -51,6 +51,8 @@ import {
   generateUniqueTaskId,
 } from "../utils/trackerAnalytics";
 import { useLanguage } from "../i18n/LanguageContext";
+import { sanitizeNumericTyping } from "../utils/numericInput";
+import { NumericInput } from "./NumericInput";
 import {
   addWorkdaysSkippingHolidays,
   countWorkdaysExcludingHolidays,
@@ -1663,7 +1665,22 @@ export function NewProjectWizard({
                       max={100}
                       step="any"
                       value={kpiWeight}
-                      onChange={(e) => setKpiWeight(e.target.value)}
+                      onFocus={(e) => {
+                        const el = e.currentTarget;
+                        if (kpiWeight === "0") {
+                          setKpiWeight("");
+                        } else {
+                          requestAnimationFrame(() => el.select());
+                        }
+                      }}
+                      onChange={(e) =>
+                        setKpiWeight(
+                          sanitizeNumericTyping(e.target.value, {
+                            allowNegative: false,
+                            allowDecimal: true,
+                          })
+                        )
+                      }
                       placeholder="cth: 50"
                       className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                     />
@@ -1684,12 +1701,13 @@ export function NewProjectWizard({
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       {t("Aktual", "Actual")}
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       step="any"
                       value={kpiCurrent}
-                      onChange={(e) => setKpiCurrent(Number(e.target.value))}
+                      fallbackValue={0}
+                      placeholder="0"
+                      onValueChange={setKpiCurrent}
                       className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -1697,12 +1715,13 @@ export function NewProjectWizard({
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       {t("Target", "Target")}
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       step="any"
                       value={kpiTarget}
-                      onChange={(e) => setKpiTarget(Number(e.target.value))}
+                      fallbackValue={100}
+                      placeholder="100"
+                      onValueChange={setKpiTarget}
                       className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -2021,15 +2040,15 @@ export function NewProjectWizard({
                       >
                         Lag / Lead (Hari)
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
+                        integer
                         min={-60}
                         max={120}
                         disabled={actDependencyType === "MANUAL"}
                         value={actLagDays}
-                        onChange={(e) =>
-                          setActLagDays(Math.round(Number(e.target.value) || 0))
-                        }
+                        fallbackValue={0}
+                        placeholder="0"
+                        onValueChange={setActLagDays}
                         className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
                       />
                     </div>
@@ -2117,16 +2136,15 @@ export function NewProjectWizard({
                     >
                       Durasi (Hari)
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
+                      integer
                       min={1}
                       max={365}
                       value={actDurationDays}
-                      onChange={(e) => {
-                        const raw = Number(e.target.value);
-                        const safeDays = Number.isFinite(raw)
-                          ? Math.max(1, Math.min(365, Math.round(raw)))
-                          : 1;
+                      fallbackValue={1}
+                      placeholder="10"
+                      onValueChange={(nextDays) => {
+                        const safeDays = Math.max(1, Math.min(365, nextDays || 1));
                         setActDurationDays(safeDays);
                         if (actDependencyType === "MANUAL" && actStart) {
                           setActDeadline(

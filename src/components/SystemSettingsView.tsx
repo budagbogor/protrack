@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { NumericInput } from "./NumericInput";
 import {
   AlertTriangle,
   Bot,
@@ -778,12 +779,14 @@ export function SystemSettingsView({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Jam Kirim Harian (0–23)
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={0}
                     max={23}
                     value={autopilotSendHour}
-                    onChange={(e) => setAutopilotSendHour(Number(e.target.value))}
+                    fallbackValue={8}
+                    placeholder="8"
+                    onValueChange={setAutopilotSendHour}
                     className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -791,12 +794,14 @@ export function SystemSettingsView({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Interval Cek (menit)
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={15}
                     max={1440}
                     value={autopilotIntervalMinutes}
-                    onChange={(e) => setAutopilotIntervalMinutes(Number(e.target.value))}
+                    fallbackValue={60}
+                    placeholder="60"
+                    onValueChange={setAutopilotIntervalMinutes}
                     className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
                   />
                 </div>

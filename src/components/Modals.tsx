@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { NumericInput } from "./NumericInput";
 import {
   AlertTriangle,
   Building2,
@@ -422,13 +423,15 @@ export function UpdateProgressModal({
                 </div>
                 <div>
                   <label className="block text-[11px] text-slate-500 mb-1">Durasi (Hari Kerja)</label>
-                  <input
-                    type="number"
+                  <NumericInput
+                    integer
                     min={1}
                     max={730}
                     value={adjDuration}
-                    onChange={(e) => {
-                      const safe = Math.max(1, Math.min(730, Math.round(Number(e.target.value) || 1)));
+                    fallbackValue={1}
+                    placeholder="1"
+                    onValueChange={(next) => {
+                      const safe = Math.max(1, Math.min(730, next || 1));
                       setAdjDuration(safe);
                       if (adjStart) {
                         setAdjDeadline(addWorkdaysSkippingHolidays(adjStart, safe, workdaysMode));
@@ -1629,13 +1632,15 @@ export function TaskFormModal({
                 >
                   Lag / Lead (Hari Kerja)
                 </label>
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={-60}
                   max={120}
                   disabled={dependencyType === "MANUAL"}
                   value={lagDays}
-                  onChange={(e) => setLagDays(Math.round(Number(e.target.value) || 0))}
+                  fallbackValue={0}
+                  placeholder="0"
+                  onValueChange={setLagDays}
                   className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 disabled:bg-slate-100 disabled:text-slate-400"
                 />
               </div>
@@ -1715,16 +1720,15 @@ export function TaskFormModal({
               >
                 Durasi (Hari)
               </label>
-              <input
-                type="number"
+              <NumericInput
+                integer
                 min={1}
                 max={365}
                 value={durationDays}
-                onChange={(e) => {
-                  const raw = Number(e.target.value);
-                  const safeDays = Number.isFinite(raw)
-                    ? Math.max(1, Math.min(365, Math.round(raw)))
-                    : 1;
+                fallbackValue={1}
+                placeholder="1"
+                onValueChange={(nextDays) => {
+                  const safeDays = Math.max(1, Math.min(365, nextDays || 1));
                   setDurationDays(safeDays);
                   if (dependencyType === "MANUAL" && startDate) {
                     setDeadline(
@@ -1820,13 +1824,15 @@ export function TaskFormModal({
               <label className="block text-sm font-medium text-slate-700 mb-1">
                 Progres Awal (%)
               </label>
-              <input
-                type="number"
+              <NumericInput
+                integer
                 min={0}
                 max={100}
                 value={progress}
-                onChange={(e) =>
-                  setProgress(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
+                fallbackValue={0}
+                placeholder="0"
+                onValueChange={(next) =>
+                  setProgress(Math.min(100, Math.max(0, next || 0)))
                 }
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
               />
@@ -1841,13 +1847,15 @@ export function TaskFormModal({
               >
                 Bobot Tugas (1–10)
               </label>
-              <input
-                type="number"
+              <NumericInput
+                integer
                 min={1}
                 max={10}
                 value={weight}
-                onChange={(e) =>
-                  setWeight(Math.min(10, Math.max(1, Math.round(Number(e.target.value) || 1))))
+                fallbackValue={1}
+                placeholder="1"
+                onValueChange={(next) =>
+                  setWeight(Math.min(10, Math.max(1, next || 1)))
                 }
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
               />

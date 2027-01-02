@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Target, Trash2, X } from "lucide-react";
 import type { ActionTask, Department, ProjectKpi } from "../types/actionPlan";
 import { computeKpiOverview, computeKpiProgressPct } from "../utils/trackerAnalytics";
+import { sanitizeNumericTyping } from "../utils/numericInput";
+import { NumericInput } from "./NumericInput";
 
 interface KpiAlignmentPanelProps {
   sharedGoal?: string;
@@ -369,15 +371,16 @@ export function KpiAlignmentPanel({
                 <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                   Aktual
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   step="any"
                   value={editDraft.currentValue}
-                  onChange={(e) =>
+                  fallbackValue={0}
+                  placeholder="0"
+                  onValueChange={(next) =>
                     setEditDraft((prev) => ({
                       ...prev,
-                      currentValue: Number(e.target.value),
+                      currentValue: next,
                     }))
                   }
                   className="w-24 h-7 px-2 text-xs font-mono bg-white border border-blue-400 rounded-md focus:outline-none"
@@ -387,15 +390,16 @@ export function KpiAlignmentPanel({
                 <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                   Target
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={1}
                   step="any"
                   value={editDraft.targetValue}
-                  onChange={(e) =>
+                  fallbackValue={100}
+                  placeholder="100"
+                  onValueChange={(next) =>
                     setEditDraft((prev) => ({
                       ...prev,
-                      targetValue: Number(e.target.value),
+                      targetValue: next,
                     }))
                   }
                   className="w-24 h-7 px-2 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none"
@@ -411,8 +415,22 @@ export function KpiAlignmentPanel({
                   max={100}
                   step="any"
                   value={editDraft.weight}
+                  onFocus={(e) => {
+                    const el = e.currentTarget;
+                    if (editDraft.weight === "0") {
+                      setEditDraft((prev) => ({ ...prev, weight: "" }));
+                    } else {
+                      requestAnimationFrame(() => el.select());
+                    }
+                  }}
                   onChange={(e) =>
-                    setEditDraft((prev) => ({ ...prev, weight: e.target.value }))
+                    setEditDraft((prev) => ({
+                      ...prev,
+                      weight: sanitizeNumericTyping(e.target.value, {
+                        allowNegative: false,
+                        allowDecimal: true,
+                      }),
+                    }))
                   }
                   placeholder="cth: 50"
                   aria-label="Bobot KPI persen"
@@ -655,7 +673,22 @@ export function KpiAlignmentPanel({
                 max={100}
                 step="any"
                 value={newWeight}
-                onChange={(e) => setNewWeight(e.target.value)}
+                onFocus={(e) => {
+                  const el = e.currentTarget;
+                  if (newWeight === "0") {
+                    setNewWeight("");
+                  } else {
+                    requestAnimationFrame(() => el.select());
+                  }
+                }}
+                onChange={(e) =>
+                  setNewWeight(
+                    sanitizeNumericTyping(e.target.value, {
+                      allowNegative: false,
+                      allowDecimal: true,
+                    })
+                  )
+                }
                 placeholder={
                   (canManageSharedKpi ? newScope : editableDepartment || "SHARED") ===
                     "SHARED" &&
@@ -687,12 +720,13 @@ export function KpiAlignmentPanel({
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Aktual
               </label>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 step="any"
                 value={newCurrent}
-                onChange={(e) => setNewCurrent(Number(e.target.value))}
+                fallbackValue={0}
+                placeholder="0"
+                onValueChange={setNewCurrent}
                 className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
               />
             </div>
@@ -700,13 +734,14 @@ export function KpiAlignmentPanel({
               <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Target
               </label>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 step="any"
                 required
                 value={newTarget}
-                onChange={(e) => setNewTarget(Number(e.target.value))}
+                fallbackValue={100}
+                placeholder="100"
+                onValueChange={setNewTarget}
                 className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
               />
             </div>
