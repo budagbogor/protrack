@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { PublicAiConfigStatus } from "./AiProviderModal";
 import type { AppSessionUser, ProjectWorkspace } from "../types/actionPlan";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface JonStats {
   source: "neon_db" | "client_fallback" | "merged";
@@ -128,6 +129,7 @@ export function JonAssistantWidget({
   aiConfigStatus,
   onOpenAiSettings,
 }: JonAssistantWidgetProps) {
+  const { lang, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [scope, setScope] = useState<"active" | "all">(
@@ -187,6 +189,7 @@ export function JonAssistantWidget({
           message: question,
           history: nextHistory.slice(0, -1),
           scope: activeProjectId ? scope : "all",
+          language: lang,
           activeProjectId: activeProjectId || undefined,
           clientProjects: projects,
         }),
@@ -371,6 +374,7 @@ export function JonAssistantWidget({
       {/* Chat Body */}
       <div
         ref={scrollRef}
+        data-no-translate="true"
         className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-[#f5f7fb]"
       >
         {messages.length === 0 ? (
@@ -381,7 +385,9 @@ export function JonAssistantWidget({
               className="w-7 h-7 rounded-full object-cover bg-white border border-slate-200 shrink-0 mt-0.5"
             />
             <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200/90 shadow-xs text-xs leading-relaxed text-slate-800">
-              Halo, {currentUser.name}! Saya Jon, ada yang bisa saya bantu?
+              {lang === "en"
+                ? `Hello, ${currentUser.name}! I'm Jon, how can I help you?`
+                : `Halo, ${currentUser.name}! Saya Jon, ada yang bisa saya bantu?`}
             </div>
           </div>
         ) : (
@@ -427,12 +433,12 @@ export function JonAssistantWidget({
                         {copiedId === msg.id ? (
                           <>
                             <Check className="w-3 h-3 text-emerald-600" />
-                            <span>Tersalin</span>
+                            <span>{t("Tersalin", "Copied")}</span>
                           </>
                         ) : (
                           <>
                             <Copy className="w-3 h-3" />
-                            <span>Salin</span>
+                            <span>{t("Salin", "Copy")}</span>
                           </>
                         )}
                       </button>
@@ -453,7 +459,12 @@ export function JonAssistantWidget({
             />
             <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200 text-xs text-slate-600 inline-flex items-center gap-2 shadow-xs">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-              <span>Jon sedang membaca database &amp; menganalisa...</span>
+              <span>
+                {t(
+                  "Jon sedang membaca database & menganalisa...",
+                  "Jon is reading the database & analyzing..."
+                )}
+              </span>
             </div>
           </div>
         )}
@@ -480,7 +491,10 @@ export function JonAssistantWidget({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Tanyakan apa saja ke Jon tentang proyek Anda..."
+            placeholder={t(
+              "Tanyakan apa saja ke Jon tentang proyek Anda...",
+              "Ask Jon anything about your projects..."
+            )}
             className="flex-1 resize-none max-h-28 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:border-blue-600"
           />
           <button

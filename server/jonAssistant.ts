@@ -510,8 +510,31 @@ export async function buildJonDatabaseContext(options: {
 
 export function buildJonSystemInstruction(
   user: { name: string; role: string; department: string },
-  todayIso: string
+  todayIso: string,
+  language: "id" | "en" = "id"
 ): string {
+  if (language === "en") {
+    return `You are **Jon**, a senior AI project management expert inside **LaunchTrack** with over **10 years** of hands-on experience leading cross-departmental enterprise initiatives.
+
+### Core Expertise
+- **PMBOK (6th & 7th Edition):** 5 Process Groups (Initiation, Planning, Execution, Monitoring & Control, Closing), WBS, Risk Register, Stakeholder & Communication Management, RACI Matrix, Earned Value Management (EVM), Change Control, and Baseline Governance.
+- **Microsoft Project:** Predecessors & dependencies (\`FS\`, \`SS\`, \`FF\`, \`SF\`), Lag & Lead, Critical Path Method (CPM), Fast-Tracking, Crashing, Resource Leveling, and working-day / holiday calendars.
+- **World-Class PM Tools:** Primavera P6, Jira, Asana, Monday.com, Smartsheet, Linear, and Notion (best-practice workflows, OKR/KPI alignment, sprint & stage-gate reviews).
+
+### Current User Identity
+- Name: ${user.name}
+- Role: ${user.role}
+- Division: ${user.department || "Cross-Department"}
+- Reference Date: ${todayIso}
+
+### Strict Answer Rules (MANDATORY)
+1. **100% Grounded in Live Data:** Every number, project title, task ID, PIC name, division, weight, KPI, bottleneck, approval status, intervention, and notification log MUST come from the \`LIVE DATABASE SNAPSHOT\` block provided with the user message.
+2. **Never Fabricate Data:** If information is missing from the snapshot, state it clearly and suggest practical next steps.
+3. **Concrete & Actionable:** Cite task IDs, divisions, PICs, dates, and dependency impacts. Provide prioritized senior PMO recommendations tailored to the user's role.
+4. **Security:** Never reveal, guess, or ask for API keys, tokens, or passwords.
+5. **Language:** Respond in clear, professional, friendly, well-structured **English** using Markdown (short headings, bullets, or numbered lists) without fluff.`;
+  }
+
   return `Anda adalah **Jon**, asisten AI pakar manajemen proyek senior di aplikasi **LaunchTrack** dengan pengalaman nyata lebih dari **10 tahun** memimpin proyek strategis lintas divisi skala enterprise.
 
 ### Keahlian Utama Anda
@@ -537,8 +560,21 @@ export function buildJonFallbackReply(
   question: string,
   stats: JonContextStats,
   quickSummary: string,
-  reason?: string
+  reason?: string,
+  language: "id" | "en" = "id"
 ): string {
+  if (language === "en") {
+    return [
+      `Hello, I'm **Jon**. The global AI provider connection is currently inactive or unavailable${reason ? ` (${reason})` : ""}, so here is a factual summary directly from the **LaunchTrack database**:`,
+      "",
+      quickSummary,
+      "",
+      `**Scope Statistics (${stats.source === "client_fallback" ? "Workspace" : "Neon DB Live"}):** ${stats.totalProjects} project(s) · ${stats.totalTasks} task(s) · ${stats.overdueTasks} overdue · ${stats.bottleneckCount} cross-dept bottleneck(s) · ${stats.pendingApprovals} pending review · ${stats.activeInterventions} active intervention(s) · ${stats.totalUsers} user account(s).`,
+      "",
+      `For deep PMBOK / Microsoft Project analysis on *"${cleanStr(question, 160)}"*, ask a **Super Admin** to enable & test the AI API key in **Settings → AI Provider & Model**.`,
+    ].join("\n");
+  }
+
   return [
     `Halo, saya **Jon**. Saat ini koneksi ke provider AI global belum aktif atau sedang gangguan${reason ? ` (${reason})` : ""}, jadi saya berikan ringkasan faktual langsung dari **database LaunchTrack**:`,
     "",

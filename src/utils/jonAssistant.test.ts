@@ -144,4 +144,34 @@ describe("jonAssistant", () => {
     assert.ok(reply.includes("3 overdue"));
     assert.ok(reply.includes("1 bottleneck"));
   });
+
+  it("supports English system instruction and fallback reply when language is 'en'", () => {
+    const sysEn = buildJonSystemInstruction(
+      { name: "Rina", role: "admin", department: "PMO" },
+      "2027-01-12",
+      "en"
+    );
+    assert.ok(sysEn.includes("10 years"));
+    assert.ok(sysEn.includes("English"));
+
+    const replyEn = buildJonFallbackReply(
+      "Project status?",
+      {
+        source: "neon_db",
+        totalProjects: 2,
+        totalTasks: 10,
+        overdueTasks: 3,
+        pendingApprovals: 1,
+        activeInterventions: 2,
+        bottleneckCount: 1,
+        totalUsers: 4,
+      },
+      "- **Project A**: Weighted readiness **60%**",
+      "AI API key missing",
+      "en"
+    );
+    assert.ok(replyEn.includes("Hello, I'm **Jon**"));
+    assert.ok(replyEn.includes("2 project(s)"));
+    assert.ok(replyEn.includes("1 cross-dept bottleneck(s)"));
+  });
 });

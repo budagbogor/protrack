@@ -1164,6 +1164,7 @@ ${taskSummary}`;
       }
 
       const scope: "active" | "all" = req.body?.scope === "all" ? "all" : "active";
+      const language: "id" | "en" = req.body?.language === "en" ? "en" : "id";
       const activeProjectId =
         typeof req.body?.activeProjectId === "string"
           ? sanitizeText(req.body.activeProjectId, 120)
@@ -1194,7 +1195,13 @@ ${taskSummary}`;
       if (!aiStatus.configured) {
         res.json({
           ok: true,
-          reply: buildJonFallbackReply(message, stats, quickSummary, "API Key AI belum diatur"),
+          reply: buildJonFallbackReply(
+            message,
+            stats,
+            quickSummary,
+            language === "en" ? "AI API Key is not configured yet" : "API Key AI belum diatur",
+            language
+          ),
           mode: "fallback",
           providerLabel: aiStatus.providerLabel,
           model: aiStatus.model,
@@ -1209,7 +1216,8 @@ ${taskSummary}`;
           role: req.appUser!.role,
           department: req.appUser!.department,
         },
-        todayIso
+        todayIso,
+        language
       );
 
       const groundedPrompt = `LIVE DATABASE SNAPSHOT:\n${contextText}\n\nPERTANYAAN PENGGUNA:\n${message}`;
@@ -1232,7 +1240,13 @@ ${taskSummary}`;
         const formatted = formatAiError(aiErr);
         res.json({
           ok: true,
-          reply: buildJonFallbackReply(message, stats, quickSummary, formatted.message),
+          reply: buildJonFallbackReply(
+            message,
+            stats,
+            quickSummary,
+            formatted.message,
+            language
+          ),
           mode: "fallback",
           providerLabel: aiStatus.providerLabel,
           model: aiStatus.model,

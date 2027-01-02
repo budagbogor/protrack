@@ -48,6 +48,7 @@ import {
   getEffectiveTaskStatus,
 } from "../utils/trackerAnalytics";
 import { PriorityText, StatusIndicator } from "./StatusBadge";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface ExecutiveDashboardProps {
   metrics: DashboardMetrics;
@@ -90,6 +91,7 @@ export function ExecutiveDashboard({
   onOpenUpdateModal,
   onNavigateView,
 }: ExecutiveDashboardProps) {
+  const { lang, t } = useLanguage();
   const [chartTab, setChartTab] = useState<"dept" | "trend">("dept");
   const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(null);
 
@@ -138,50 +140,74 @@ export function ExecutiveDashboard({
 
   const needsAttentionCount = metrics.atRiskCount + metrics.overdueCount;
 
+  const statusDisplayName = (status: string, fallback: string) =>
+    lang === "en"
+      ? status === "Completed"
+        ? "Completed"
+        : status === "In Progress"
+        ? "In Progress"
+        : status === "At Risk"
+        ? "At Risk"
+        : status === "Overdue"
+        ? "Overdue"
+        : status === "Not Started"
+        ? "Not Started"
+        : fallback
+      : fallback;
+
+  const localizedStatusDistribution = useMemo(
+    () =>
+      metrics.statusDistribution.map((item) => ({
+        ...item,
+        displayName: statusDisplayName(item.status, item.name),
+      })),
+    [metrics.statusDistribution, lang]
+  );
+
   const kpiCards = [
     {
-      label: "Tingkat Kesiapan",
+      label: t("Tingkat Kesiapan", "Readiness Rate"),
       value: `${metrics.readinessPct}%`,
-      sub: `Target: ${metrics.expectedPacePct}% (${paceDelta >= 0 ? "+" : ""}${paceDelta}%)`,
+      sub: `${t("Target", "Target")}: ${metrics.expectedPacePct}% (${paceDelta >= 0 ? "+" : ""}${paceDelta}%)`,
       subClass: paceTone,
       icon: TrendingUp,
       accent: "text-blue-600",
       onClick: () =>
         setDrilldown({
-          title: "Semua Rencana Kerja Aktif",
-          subtitle: `Kesiapan ${metrics.readinessPct}% vs target ${metrics.expectedPacePct}%`,
+          title: t("Semua Rencana Kerja Aktif", "All Active Action Plans"),
+          subtitle: `${t("Kesiapan", "Readiness")} ${metrics.readinessPct}% vs ${t("target", "target")} ${metrics.expectedPacePct}%`,
           predicate: () => true,
         }),
     },
     {
-      label: "Rencana Selesai",
+      label: t("Rencana Selesai", "Completed Plans"),
       value: `${metrics.completedCount}/${metrics.totalTasks}`,
       sub:
         metrics.totalTasks > 0
-          ? `${Math.round((metrics.completedCount / metrics.totalTasks) * 100)}% terealisasi`
-          : "0 data",
+          ? `${Math.round((metrics.completedCount / metrics.totalTasks) * 100)}% ${t("terealisasi", "completed")}`
+          : t("0 data", "0 items"),
       subClass: "text-emerald-700",
       icon: CheckCircle2,
       accent: "text-emerald-600",
       onClick: () =>
         setDrilldown({
-          title: "Rencana Kerja Selesai",
-          subtitle: `${metrics.completedCount} aktivitas telah mencapai 100%`,
+          title: t("Rencana Kerja Selesai", "Completed Action Plans"),
+          subtitle: `${metrics.completedCount} ${t("aktivitas telah mencapai 100%", "task(s) reached 100%")}`,
           predicate: (t) =>
             getEffectiveTaskStatus(t, simulatedDate, projectConfig) === "Completed",
         }),
     },
     {
-      label: "Dalam Pelaksanaan",
+      label: t("Dalam Pelaksanaan", "In Execution"),
       value: String(metrics.inProgressCount),
-      sub: `Belum mulai: ${metrics.notStartedCount}`,
+      sub: `${t("Belum mulai", "Not started")}: ${metrics.notStartedCount}`,
       subClass: "text-slate-500",
       icon: Clock,
       accent: "text-blue-600",
       onClick: () =>
         setDrilldown({
-          title: "Sedang Berjalan & Belum Mulai",
-          subtitle: `${metrics.inProgressCount} berjalan · ${metrics.notStartedCount} belum mulai`,
+          title: t("Sedang Berjalan & Belum Mulai", "In Progress & Not Started"),
+          subtitle: `${metrics.inProgressCount} ${t("berjalan", "in progress")} · ${metrics.notStartedCount} ${t("belum mulai", "not started")}`,
           predicate: (t) => {
             const eff = getEffectiveTaskStatus(t, simulatedDate, projectConfig);
             return eff === "In Progress" || eff === "Not Started";
@@ -189,16 +215,16 @@ export function ExecutiveDashboard({
         }),
     },
     {
-      label: "Deviasi & Risiko",
+      label: t("Deviasi & Risiko", "Deviation & Risk"),
       value: String(needsAttentionCount),
-      sub: `Berisiko: ${metrics.atRiskCount} · Terlambat: ${metrics.overdueCount}`,
+      sub: `${t("Berisiko", "At Risk")}: ${metrics.atRiskCount} · ${t("Terlambat", "Overdue")}: ${metrics.overdueCount}`,
       subClass: needsAttentionCount > 0 ? "text-red-700" : "text-emerald-700",
       icon: AlertTriangle,
       accent: needsAttentionCount > 0 ? "text-red-600" : "text-slate-400",
       onClick: () =>
         setDrilldown({
-          title: "Aktivitas Berisiko & Terlambat",
-          subtitle: `${metrics.atRiskCount} berisiko · ${metrics.overdueCount} terlambat`,
+          title: t("Aktivitas Berisiko & Terlambat", "At Risk & Overdue Activities"),
+          subtitle: `${metrics.atRiskCount} ${t("berisiko", "at risk")} · ${metrics.overdueCount} ${t("terlambat", "overdue")}`,
           predicate: (t) => {
             const eff = getEffectiveTaskStatus(t, simulatedDate, projectConfig);
             return eff === "At Risk" || eff === "Overdue";
@@ -546,7 +572,9 @@ export function ExecutiveDashboard({
                     }}
                     formatter={(value: unknown, name: unknown) => [
                       `${value}%`,
-                      name === "readinessPct" ? "Aktual" : "Target Jadwal",
+                      name === "readinessPct"
+                        ? t("Aktual", "Actual")
+                        : t("Target Jadwal", "Schedule Target"),
                     ]}
                   />
                   <ReferenceLine
@@ -630,8 +658,10 @@ export function ExecutiveDashboard({
                       fontSize: "12px",
                     }}
                     formatter={(value: unknown, name: unknown) => [
-                      value === null ? "Belum terlewati" : `${value}%`,
-                      name === "actual" ? "Kesiapan Aktual" : "Kurva Target",
+                      value === null ? t("Belum terlewati", "Not yet reached") : `${value}%`,
+                      name === "actual"
+                        ? t("Kesiapan Aktual", "Actual Readiness")
+                        : t("Kurva Target", "Target Curve"),
                     ]}
                   />
                   <Area
@@ -676,24 +706,27 @@ export function ExecutiveDashboard({
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={metrics.statusDistribution}
+                      data={localizedStatusDistribution}
                       dataKey="value"
-                      nameKey="name"
+                      nameKey="displayName"
                       cx="50%"
                       cy="50%"
                       innerRadius={56}
                       outerRadius={84}
                       paddingAngle={2}
                     >
-                      {metrics.statusDistribution.map((entry) => (
+                      {localizedStatusDistribution.map((entry) => (
                         <Cell
-                          key={entry.name}
+                          key={entry.status}
                           fill={entry.color}
                           className="cursor-pointer"
                           onClick={() =>
                             setDrilldown({
-                              title: `Status: ${entry.name}`,
-                              subtitle: `${entry.value} aktivitas dengan status ${entry.name}`,
+                              title: `Status: ${entry.displayName}`,
+                              subtitle:
+                                lang === "en"
+                                  ? `${entry.value} task(s) with status ${entry.displayName}`
+                                  : `${entry.value} aktivitas dengan status ${entry.displayName}`,
                               predicate: (t) =>
                                 getEffectiveTaskStatus(t, simulatedDate, projectConfig) ===
                                 entry.status,
@@ -708,7 +741,10 @@ export function ExecutiveDashboard({
                         border: "1px solid #E2E8F0",
                         fontSize: "12px",
                       }}
-                      formatter={(value: unknown) => [`${value} item`, "Jumlah"]}
+                      formatter={(value: unknown) => [
+                        lang === "en" ? `${value} item(s)` : `${value} item`,
+                        t("Jumlah", "Count"),
+                      ]}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -723,14 +759,17 @@ export function ExecutiveDashboard({
           </div>
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-3 border-t border-slate-100 mt-auto">
-            {metrics.statusDistribution.map((item) => (
+            {localizedStatusDistribution.map((item) => (
               <button
-                key={item.name}
+                key={item.status}
                 type="button"
                 onClick={() =>
                   setDrilldown({
-                    title: `Status: ${item.name}`,
-                    subtitle: `${item.value} aktivitas dengan status ${item.name}`,
+                    title: `Status: ${item.displayName}`,
+                    subtitle:
+                      lang === "en"
+                        ? `${item.value} task(s) with status ${item.displayName}`
+                        : `${item.value} aktivitas dengan status ${item.displayName}`,
                     predicate: (t) =>
                       getEffectiveTaskStatus(t, simulatedDate, projectConfig) ===
                       item.status,
@@ -743,7 +782,7 @@ export function ExecutiveDashboard({
                     className="w-2.5 h-2.5 rounded-xs shrink-0"
                     style={{ backgroundColor: item.color }}
                   />
-                  <span>{item.name}</span>
+                  <span>{item.displayName}</span>
                 </span>
                 <span className="font-mono font-semibold text-slate-900 tabular-nums">
                   {item.value}

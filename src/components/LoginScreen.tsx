@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { AlertCircle, Cloud, Eye, EyeOff, Loader2, Lock, ShieldCheck, Sparkles, Users } from "lucide-react";
 import type { AppSessionUser } from "../types/actionPlan";
+import { LanguageSwitch, useLanguage } from "../i18n/LanguageContext";
 
 interface LoginScreenProps {
   needsBootstrap: boolean;
@@ -8,6 +9,7 @@ interface LoginScreenProps {
 }
 
 export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProps) {
+  const { t } = useLanguage();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,24 +141,27 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
       {/* Right Auth Form Panel */}
       <main className="lg:col-span-7 xl:col-span-6 flex flex-col items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
-          <div className="px-6 py-5 border-b border-slate-100 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shrink-0 shadow-xs">
-              {needsBootstrap ? (
-                <ShieldCheck className="w-5 h-5 text-white" />
-              ) : (
-                <Lock className="w-5 h-5 text-white" />
-              )}
-            </div>
-            <div>
-              <div className="font-display text-base font-bold tracking-tight text-slate-900">
-                LaunchTrack
+          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                {needsBootstrap ? (
+                  <ShieldCheck className="w-5 h-5 text-white" />
+                ) : (
+                  <Lock className="w-5 h-5 text-white" />
+                )}
               </div>
-              <div className="text-[11px] text-slate-500">
-                {needsBootstrap
-                  ? "Inisialisasi Akun Super Admin Pertama"
-                  : "Sistem Manajemen & Pemantauan Proyek"}
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold tracking-tight text-slate-900">
+                  LaunchTrack
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {needsBootstrap
+                    ? t("Inisialisasi Akun Super Admin Pertama", "Initialize First Super Admin Account")
+                    : t("Sistem Manajemen & Pemantauan Proyek", "Project Management & Monitoring System")}
+                </div>
               </div>
             </div>
+            <LanguageSwitch compact />
           </div>
 
           <form onSubmit={(e) => void handleSubmit(e)} className="p-6 space-y-4">
@@ -166,9 +171,14 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
             </div>
           ) : (
             <div>
-              <h1 className="text-base font-bold text-slate-900">Masuk ke Akun Anda</h1>
+              <h1 className="text-base font-bold text-slate-900">
+                {t("Masuk ke Akun Anda", "Sign In to Your Account")}
+              </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Gunakan email dan password yang diberikan oleh Admin atau Super Admin.
+                {t(
+                  "Gunakan email dan password yang diberikan oleh Admin atau Super Admin.",
+                  "Use the email and password provided by your Admin or Super Admin."
+                )}
               </p>
             </div>
           )}
@@ -276,7 +286,9 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>
-              {needsBootstrap ? "Buat Super Admin & Masuk" : "Masuk"}
+              {needsBootstrap
+                ? t("Buat Super Admin & Masuk", "Create Super Admin & Sign In")
+                : t("Masuk", "Sign In")}
             </span>
           </button>
 

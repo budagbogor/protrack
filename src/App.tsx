@@ -33,6 +33,7 @@ import {
 import type { NeonSessionUser } from "./components/NeonAuthModal";
 import { LoginScreen } from "./components/LoginScreen";
 import { NotificationDrawer } from "./components/NotificationDrawer";
+import { LanguageSwitch, useLanguage } from "./i18n/LanguageContext";
 
 const AiMonitoringPanel = lazy(() =>
   import("./components/AiMonitoringPanel").then((m) => ({ default: m.AiMonitoringPanel }))
@@ -139,6 +140,7 @@ function isWorkspacePlaceholder(p: ProjectWorkspace): boolean {
 }
 
 export default function App() {
+  const { lang, t } = useLanguage();
   const makeEmptyWorkspace = (depts: string[] = DEFAULT_DEPARTMENTS): ProjectWorkspace => {
     const now = new Date().toISOString();
     return {
@@ -1598,6 +1600,17 @@ export default function App() {
     showToast("Seluruh data proyek telah dihapus bersih dari Neon DB.");
   };
 
+  const roleLabel = (role: AppSessionUser["role"]) =>
+    lang === "en"
+      ? role === "super_admin"
+        ? "Super Admin"
+        : role === "admin"
+        ? "Admin"
+        : role === "dept_lead"
+        ? "Dept Lead"
+        : "Member"
+      : ROLE_LABELS[role];
+
   const navItems: Array<{
     id: AppView;
     label: string;
@@ -1605,47 +1618,47 @@ export default function App() {
     badge?: number;
     badgeTone?: "alert" | "neutral";
   }> = [
-    { id: "dashboard", label: "Ringkasan Eksekutif", icon: LayoutDashboard },
-    { id: "tracker", label: "Rencana Kerja", icon: ListTodo },
+    { id: "dashboard", label: t("Ringkasan Eksekutif", "Executive Summary"), icon: LayoutDashboard },
+    { id: "tracker", label: t("Rencana Kerja", "Action Plans"), icon: ListTodo },
     {
       id: "members",
-      label: "Member Proyek",
+      label: t("Member Proyek", "Project Members"),
       icon: Users,
       badge: teamMembers.length > 0 ? teamMembers.length : undefined,
       badgeTone: "neutral",
     },
     {
       id: "ai",
-      label: "Analisis & Pengingat",
+      label: t("Analisis & Pengingat", "Analysis & Reminders"),
       icon: BellRing,
       badge: totalAlerts > 0 ? totalAlerts : undefined,
       badgeTone: "alert",
     },
     ...(isAdminOrAbove
-      ? [{ id: "settings" as AppView, label: "Konfigurasi Proyek", icon: Sliders }]
+      ? [{ id: "settings" as AppView, label: t("Konfigurasi Proyek", "Project Configuration"), icon: Sliders }]
       : []),
     ...(isSuperAdmin
-      ? [{ id: "system-settings" as AppView, label: "Pengaturan", icon: Settings }]
+      ? [{ id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings }]
       : []),
-    { id: "guide", label: "Panduan Sistem", icon: HelpCircle },
+    { id: "guide", label: t("Panduan Sistem", "System Guide"), icon: HelpCircle },
   ];
 
   const viewTitle =
     activeView === "dashboard"
-      ? "Ringkasan Eksekutif"
+      ? t("Ringkasan Eksekutif", "Executive Summary")
       : activeView === "tracker"
       ? trackerMode === "gantt"
-        ? "Timeline & Gantt"
-        : "Daftar Rencana Kerja"
+        ? t("Timeline & Gantt", "Timeline & Gantt")
+        : t("Daftar Rencana Kerja", "Action Plan Tracker")
       : activeView === "members"
-      ? "Member Proyek"
+      ? t("Member Proyek", "Project Members")
       : activeView === "ai"
-      ? "Analisis & Pengingat"
+      ? t("Analisis & Pengingat", "Analysis & Reminders")
       : activeView === "settings"
-      ? "Konfigurasi Proyek"
+      ? t("Konfigurasi Proyek", "Project Configuration")
       : activeView === "system-settings"
-      ? "Pengaturan"
-      : "Panduan Sistem";
+      ? t("Pengaturan", "Settings")
+      : t("Panduan Sistem", "System Guide");
 
   const isPlaceholderProject =
     projects.length === 1 &&
@@ -1706,7 +1719,9 @@ export default function App() {
             >
               <FolderPlus className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                {wizardHasDraft ? "Lanjutkan Draft Project" : "Mulai Project Baru"}
+                {wizardHasDraft
+                  ? t("Lanjutkan Draft Project", "Resume Project Draft")
+                  : t("Mulai Project Baru", "Start New Project")}
               </span>
               {wizardHasDraft && (
                 <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded bg-amber-300 text-slate-900 shrink-0">
@@ -1999,7 +2014,7 @@ export default function App() {
   if (authChecking) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs font-medium text-slate-500">
-        Memeriksa sesi login...
+        {t("Memeriksa sesi login...", "Checking login session...")}
       </div>
     );
   }
@@ -2051,12 +2066,14 @@ export default function App() {
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   <span className="truncate font-semibold text-slate-700">
                     {isPlaceholderProject
-                      ? "Belum ada project aktif"
+                      ? t("Belum ada project aktif", "No active project")
                       : projectConfig.projectTitle}
                   </span>
                   <span aria-hidden="true">/</span>
                   <span className="truncate">
-                    {activeScope === "ALL" ? "Semua Departemen" : activeScope}
+                    {activeScope === "ALL"
+                      ? t("Semua Departemen", "All Departments")
+                      : activeScope}
                   </span>
                 </div>
                 <h1 className="text-lg font-bold text-slate-900 truncate">
@@ -2066,6 +2083,8 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <LanguageSwitch />
+
               <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
                 <UserCheck
                   className="w-3.5 h-3.5 text-blue-600 shrink-0"
@@ -2074,11 +2093,11 @@ export default function App() {
                 <select
                   id="role-dept-select"
                   value={activeScope}
-                  aria-label="Akses Departemen"
+                  aria-label={t("Akses Departemen", "Department Access")}
                   onChange={(e) => setActiveScope(e.target.value as RoleScope)}
                   className="text-xs font-semibold text-slate-900 bg-transparent focus:outline-none cursor-pointer max-w-[165px] truncate"
                 >
-                  <option value="ALL">Semua Departemen</option>
+                  <option value="ALL">{t("Semua Departemen", "All Departments")}</option>
                   {departments.map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
@@ -2119,7 +2138,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Tambah Rencana</span>
+                  <span>{t("Tambah Rencana", "Add Plan")}</span>
                 </button>
               )}
 
@@ -2152,7 +2171,7 @@ export default function App() {
                         : "bg-slate-100 text-slate-600 border-slate-200"
                     }`}
                   >
-                    {ROLE_LABELS[currentUser.role]}
+                    {roleLabel(currentUser.role)}
                   </span>
                 </button>
 
@@ -2162,7 +2181,7 @@ export default function App() {
                       <div className="font-bold text-slate-900 truncate">{currentUser.name}</div>
                       <div className="text-[11px] text-slate-500 truncate">{currentUser.email}</div>
                       <div className="text-[10px] font-semibold text-blue-700 mt-0.5">
-                        {ROLE_LABELS[currentUser.role]}
+                        {roleLabel(currentUser.role)}
                       </div>
                     </div>
                     <button
@@ -2175,7 +2194,7 @@ export default function App() {
                       className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Ganti Password</span>
+                      <span>{t("Ganti Password", "Change Password")}</span>
                     </button>
                     <button
                       type="button"
