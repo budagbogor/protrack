@@ -239,8 +239,8 @@ export function JonAssistantWidget({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title="Tanya Jon — Pakar Proyek AI"
-        aria-label="Tanya Jon — Pakar Proyek AI"
+        title={t("Tanya Jon — Asisten Manajemen Proyek", "Ask Jon — Project Management Assistant")}
+        aria-label={t("Tanya Jon — Asisten Manajemen Proyek", "Ask Jon — Project Management Assistant")}
         className="no-print fixed bottom-5 right-5 z-40 group w-14 h-14 rounded-full bg-white shadow-xl shadow-slate-900/20 ring-2 ring-lime-400 hover:ring-lime-300 hover:scale-105 active:scale-95 transition-all cursor-pointer flex items-center justify-center p-0"
       >
         <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
@@ -353,7 +353,7 @@ export function JonAssistantWidget({
           ) : (
             <span className="inline-flex items-center gap-1 text-amber-800">
               <KeyRound className="w-3 h-3 shrink-0" />
-              <span>AI belum aktif</span>
+              <span>{t("Layanan belum aktif", "Service inactive")}</span>
               {onOpenAiSettings && (
                 <button
                   type="button"
@@ -420,7 +420,7 @@ export function JonAssistantWidget({
                         <Database className="w-2.5 h-2.5 shrink-0" />
                         <span className="truncate">
                           {msg.stats
-                            ? `${msg.stats.source === "client_fallback" ? "Workspace" : "Neon DB"} · ${msg.stats.totalProjects} proyek · ${msg.stats.totalTasks} tugas`
+                            ? `${msg.stats.source === "client_fallback" ? "Workspace" : "Live Database"} · ${msg.stats.totalProjects} proyek · ${msg.stats.totalTasks} tugas`
                             : "Live Context"}
                           {msg.mode === "fallback" ? " (Fallback)" : msg.model ? ` · ${msg.model}` : ""}
                         </span>
@@ -507,8 +507,8 @@ export function JonAssistantWidget({
           </button>
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 px-0.5">
-          <span>Enter kirim · Shift+Enter baris baru</span>
-          <span>Terintegrasi API Key AI Global</span>
+          <span>{t("Enter kirim · Shift+Enter baris baru", "Enter to send · Shift+Enter new line")}</span>
+          <span>{t("Layanan analisis terpusat", "Centralized analysis service")}</span>
         </div>
       </form>
     </section>

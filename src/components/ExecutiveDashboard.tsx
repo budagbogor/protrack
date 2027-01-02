@@ -5,9 +5,9 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
+  FileText,
   Flag,
   MessageSquare,
-  Sparkles,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -451,7 +451,7 @@ export function ExecutiveDashboard({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-blue-600" />
+            <FileText className="w-4 h-4 text-slate-600" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
               Kesimpulan Analisa Proyek
             </h2>
@@ -472,7 +472,7 @@ export function ExecutiveDashboard({
             onClick={() => onNavigateView("ai")}
             className="text-xs font-semibold text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <span>Buka Agen AI</span>
+            <span>{t("Buka Analisis & Pengingat", "Open Analysis & Reminders")}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>

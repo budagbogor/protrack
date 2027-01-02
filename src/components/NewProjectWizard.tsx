@@ -1139,12 +1139,12 @@ export function NewProjectWizard({
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <div className="font-semibold">
-                  Proyek belum disimpan ke database (Neon DB)
+                  {t("Proyek belum disimpan ke database", "Project is not yet saved to the database")}
                 </div>
                 <p className="text-[11px] text-amber-900/80 mt-0.5">
                   {t(
-                    `Draft Anda sudah tersimpan otomatis di browser (${draftActivities.length} Activity Plan). Pilih simpan draft jika ingin melanjutkan nanti, atau selesaikan di Langkah 4 untuk menyimpan ke Neon DB.`,
-                    `Your draft is auto-saved in this browser (${draftActivities.length} Action Plans). Choose save draft to resume later, or finish at Step 4 to save to Neon DB.`
+                    `Draf sementara tersimpan otomatis (${draftActivities.length} Activity Plan). Pilih simpan draf untuk melanjutkan nanti, atau selesaikan di Langkah 4 untuk menyimpan permanen.`,
+                    `A temporary draft is auto-saved (${draftActivities.length} Action Plans). Save the draft to resume later, or complete Step 4 to save permanently.`
                   )}
                 </p>
               </div>
@@ -1188,8 +1188,8 @@ export function NewProjectWizard({
                     : ""}
                   . {t("Klik", "Click")} <strong>{t("Simpan", "Save")}</strong>{" "}
                   {t(
-                    "di Langkah 4 agar tersimpan permanen ke Neon DB.",
-                    "at Step 4 to save permanently to Neon DB."
+                    "di Langkah 4 agar tersimpan secara permanen.",
+                    "at Step 4 to save permanently."
                   )}
                 </span>
               </div>
@@ -2397,11 +2397,14 @@ export function NewProjectWizard({
               <div className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-950">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  Data saat ini masih berstatus <strong>draft di browser</strong>. Klik salah satu tombol <strong>Simpan</strong> di bawah agar proyek dan seluruh Activity Plan tersimpan permanen ke <strong>Neon DB</strong>.
+                  {t(
+                    "Data masih berstatus draf sementara. Klik salah satu tombol Simpan di bawah agar proyek dan seluruh rencana kerja tersimpan secara permanen.",
+                    "Data is currently stored as a temporary draft. Click one of the Save buttons below to persist the project and all action plans permanently."
+                  )}
                 </span>
               </div>
 
-              <div className="p-5 rounded-xl bg-gradient-to-br from-blue-50 to-slate-50 border border-blue-200/80 flex items-start gap-4">
+              <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-4">
                 <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>

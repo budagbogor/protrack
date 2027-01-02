@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   BellRing,
-  Bot,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -209,8 +208,8 @@ export function UserGuide({
     },
     {
       id: "autopilot",
-      label: "5. AI, Autopilot & .env",
-      icon: Bot,
+      label: "5. Layanan AI, Jadwal & Env",
+      icon: BellRing,
       activeClass: "bg-slate-900 text-white border-slate-900",
     },
   ];
@@ -624,10 +623,10 @@ export function UserGuide({
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed space-y-1.5">
                 <p>
-                  <strong>Multi-Provider AI Global:</strong> Super Admin dapat mengatur 7 provider AI (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama) di menu <strong>Pengaturan → AI Provider &amp; Model</strong>. API key wajib lolos <em>Uji Koneksi AI</em> sebelum disimpan terenkripsi AES-256-GCM ke Neon DB.
+                  <strong>Multi-Provider AI Global:</strong> Super Admin dapat mengatur 7 provider AI (Google Gemini, OpenAI, OpenRouter, Anthropic Claude, DeepSeek, Groq, atau Custom / Ollama) di menu <strong>Pengaturan → AI Provider &amp; Model</strong>. API key wajib lolos uji koneksi sebelum disimpan terenkripsi di server.
                 </p>
                 <p>
-                  <strong>Tanya Jon (AI Assistant Pakar 10+ Thn):</strong> Klik tombol floating <strong>Tanya Jon</strong> di pojok kanan bawah dari halaman mana saja. Jon membaca LIVE seluruh aktivitas, KPI, Predecessor, bottleneck, review, intervensi, dan log di Neon DB menggunakan API key AI global aplikasi.
+                  <strong>Asisten Manajemen Proyek (Jon):</strong> Klik ikon asisten di pojok kanan bawah dari halaman mana saja untuk konsultasi berbasis data aktual (aktivitas, KPI, Predecessor, hambatan lintas divisi, review, dan intervensi).
                 </p>
               </div>
 
@@ -648,7 +647,7 @@ export function UserGuide({
                     </tr>
                     <tr>
                       <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">AI_VAULT_SECRET</td>
-                      <td className="px-3.5 py-2">Kunci enkripsi AES-256-GCM vault &amp; tanda tangan cookie sesi login</td>
+                      <td className="px-3.5 py-2">Kunci enkripsi konfigurasi server &amp; tanda tangan sesi login</td>
                       <td className="px-3.5 py-2 font-semibold text-red-700">Wajib (Produksi)</td>
                     </tr>
                     <tr>
@@ -679,7 +678,7 @@ export function UserGuide({
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">
                   <div className="font-bold text-slate-900">Mode Lokal (Server Berjalan)</div>
                   <p>
-                    Aktifkan <strong>Autopilot Otomatis</strong> di menu Pengaturan (atau <code className="font-mono bg-white px-1 border border-slate-200 rounded">AUTOPILOT_ENABLED=true</code>). Server memindai proyek di Neon DB setiap hari kerja dan mengirim pengingat anti-spam.
+                    Aktifkan <strong>Autopilot Otomatis</strong> di menu Pengaturan (atau <code className="font-mono bg-white px-1 border border-slate-200 rounded">AUTOPILOT_ENABLED=true</code>). Server memindai proyek setiap hari kerja dan mengirim pengingat terjadwal (maks. 1x/hari per isu).
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 leading-relaxed text-slate-700">

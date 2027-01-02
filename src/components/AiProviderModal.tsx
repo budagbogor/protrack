@@ -255,7 +255,7 @@ export function AiProviderModal({
       setWebhookChanged(false);
       setFeedback({
         tone: "success",
-        text: "Konfigurasi AI berhasil dienkripsi (AES-256-GCM) dan dikunci di server.",
+        text: "Konfigurasi layanan AI berhasil disimpan secara aman di server.",
       });
     } catch {
       setFeedback({ tone: "error", text: "Gagal menyimpan konfigurasi AI." });
@@ -303,7 +303,7 @@ export function AiProviderModal({
                 Pengaturan Provider, API Key &amp; Model AI
               </h2>
               <p className="text-[11px] text-slate-500">
-                Enkripsi AES-256-GCM write-only — kunci tidak pernah terbaca atau bisa disalin kembali.
+                Kunci API disimpan terenkripsi di server dan tidak ditampilkan kembali demi keamanan.
               </p>
             </div>
           </div>

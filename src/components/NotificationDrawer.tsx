@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { TeamNotification } from "../types/actionPlan";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ export function NotificationDrawer({
   onMarkAllRead,
   onDelete,
 }: NotificationDrawerProps) {
+  const { t } = useLanguage();
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission>(() =>
     typeof window !== "undefined" && "Notification" in window
       ? Notification.permission
@@ -63,7 +65,10 @@ export function NotificationDrawer({
                 Notifikasi &amp; Push Tim ({unreadCount} baru)
               </h2>
               <p className="text-[11px] text-slate-500">
-                Peringatan, reminder, dan pesan yang dikirim Agen AI.
+                {t(
+                  "Peringatan jadwal, pengingat, dan notifikasi tim.",
+                  "Schedule alerts, reminders, and team notifications."
+                )}
               </p>
             </div>
           </div>
@@ -116,8 +121,10 @@ export function NotificationDrawer({
                 Belum ada push notifikasi
               </p>
               <p className="text-[11px] text-slate-400">
-                Buka menu <strong>Analisis &amp; Pengingat</strong> → jalankan{" "}
-                <strong>Agen AI Manajer Proyek</strong> untuk membuat warning &amp; mengirim push message ke anggota tim.
+                {t(
+                  "Buka menu Analisis & Pengingat untuk menjalankan evaluasi risiko dan mengirim notifikasi ke anggota tim.",
+                  "Open Analysis & Reminders to evaluate schedule risks and send notifications to team members."
+                )}
               </p>
             </div>
           ) : (

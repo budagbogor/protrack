@@ -469,7 +469,7 @@ export default function App() {
       setDbSyncState("synced");
       if (!silent) {
         showToast(
-          `Berhasil sync ${body.syncedProjects ?? persistable.length} project ke Neon DB.`
+          `Berhasil menyinkronkan ${body.syncedProjects ?? persistable.length} proyek ke database.`
         );
       }
     } catch (err) {
@@ -786,7 +786,7 @@ export default function App() {
     setActiveScope("ALL");
     setPhaseFilter("ALL");
     if (target) {
-      showToast(`Project "${target.config.projectTitle}" dihapus dari Neon DB.`);
+      showToast(`Proyek "${target.config.projectTitle}" berhasil dihapus.`);
     }
   };
 
@@ -953,7 +953,7 @@ export default function App() {
 
   const handleSaveKpis = (nextKpis: ProjectKpi[]) => {
     setProjectConfig((prev) => ({ ...prev, kpis: nextKpis }));
-    showToast("Target KPI proyek disimpan ke Neon DB.");
+    showToast("Target KPI proyek berhasil disimpan.");
   };
 
   const handleApproveTask = (
@@ -1597,7 +1597,7 @@ export default function App() {
     setActiveScope("ALL");
     setPhaseFilter("ALL");
     setDataModalOpen(false);
-    showToast("Seluruh data proyek telah dihapus bersih dari Neon DB.");
+    showToast("Seluruh data proyek berhasil dihapus.");
   };
 
   const roleLabel = (role: AppSessionUser["role"]) =>
@@ -1706,7 +1706,7 @@ export default function App() {
       <div className="px-4 py-4 border-b border-slate-200/80 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-700 text-white font-display font-bold text-xs flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
               LT
             </div>
             <div className="min-w-0 leading-none">
@@ -1902,7 +1902,7 @@ export default function App() {
                         dbSyncState === "error"
                           ? "Status Sistem: Offline / Error"
                           : aiConfigStatus?.configured && dbSyncState === "synced"
-                          ? "Status Sistem: AI & Neon DB Aktif"
+                          ? "Status Sistem: Layanan & Database Aktif"
                           : "Status Sistem: Perlu Konfigurasi"
                       }
                       className={`w-2 h-2 rounded-full shrink-0 ${
