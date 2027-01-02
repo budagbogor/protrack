@@ -56,6 +56,8 @@ const ROLE_BADGE_CLASS: Record<AppUserRole, string> = {
   member: "bg-slate-100 text-slate-700 border-slate-200",
 };
 
+const ADMIN_DEFAULT_DEPARTMENT = "PMO / Project Manager";
+
 export function UserManagementPanel({
   currentUser,
   departments,
@@ -88,6 +90,15 @@ export function UserManagementPanel({
     action: "dibuat" | "direset";
   } | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+
+  const handleRoleChange = (nextRole: AppUserRole) => {
+    setRole(nextRole);
+    if (nextRole === "admin") {
+      setDepartment(ADMIN_DEFAULT_DEPARTMENT);
+    } else if (department === ADMIN_DEFAULT_DEPARTMENT) {
+      setDepartment(departments[0] || "");
+    }
+  };
 
   const loadUsers = async () => {
     setLoading(true);
@@ -369,7 +380,7 @@ export function UserManagementPanel({
                 </label>
                 <select
                   value={role}
-                  onChange={(e) => setRole(e.target.value as AppUserRole)}
+                  onChange={(e) => handleRoleChange(e.target.value as AppUserRole)}
                   className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
                   {isSuperAdmin && <option value="admin">Admin (Project Leader)</option>}
@@ -388,14 +399,31 @@ export function UserManagementPanel({
                   onChange={(e) => setDepartment(e.target.value)}
                   className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  {role !== "dept_lead" && <option value="">Lintas Divisi</option>}
+                  {role === "admin" && (
+                    <>
+                      <option value={ADMIN_DEFAULT_DEPARTMENT}>
+                        PMO / Project Manager (Lintas Divisi)
+                      </option>
+                      <option value="">Lintas Divisi</option>
+                    </>
+                  )}
                   {role === "dept_lead" && <option value="">Pilih Divisi...</option>}
-                  {departments.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
+                  {role !== "admin" && role !== "dept_lead" && (
+                    <option value="">Lintas Divisi</option>
+                  )}
+                  {departments
+                    .filter((d) => d !== ADMIN_DEFAULT_DEPARTMENT)
+                    .map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
                 </select>
+                {role === "admin" && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Opsional: pilih PMO / Project Manager untuk peran lintas divisi, atau pilih divisi asal.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
