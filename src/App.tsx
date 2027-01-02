@@ -33,6 +33,7 @@ const loadProjectMembersView = () => import("./components/ProjectMembersView");
 const loadAiMonitoringPanel = () => import("./components/AiMonitoringPanel");
 const loadReportsView = () => import("./components/ReportsView");
 const loadProjectSettings = () => import("./components/ProjectSettings");
+const loadUserManagementPanel = () => import("./components/UserManagementPanel");
 const loadSystemSettingsView = () => import("./components/SystemSettingsView");
 const loadUserGuide = () => import("./components/UserGuide");
 const loadModals = () => import("./components/Modals");
@@ -85,6 +86,9 @@ const ProjectMembersView = lazy(() =>
 const ProjectSettings = lazy(() =>
   loadProjectSettings().then((m) => ({ default: m.ProjectSettings }))
 );
+const UserManagementPanel = lazy(() =>
+  loadUserManagementPanel().then((m) => ({ default: m.UserManagementPanel }))
+);
 const SystemSettingsView = lazy(() =>
   loadSystemSettingsView().then((m) => ({ default: m.SystemSettingsView }))
 );
@@ -125,6 +129,9 @@ function prefetchView(view: AppView): void {
       break;
     case "reports":
       void loadReportsView();
+      break;
+    case "users":
+      void loadUserManagementPanel();
       break;
     case "settings":
       void loadProjectSettings();
@@ -388,10 +395,7 @@ export default function App() {
   // Guard activeView if role loses access
   useEffect(() => {
     if (!currentUser) return;
-    if (activeView === "system-settings" && !isAdminOrAbove) {
-      setActiveView("dashboard");
-    }
-    if (activeView === "settings" && !isAdminOrAbove) {
+    if ((activeView === "system-settings" || activeView === "users" || activeView === "settings") && !isAdminOrAbove) {
       setActiveView("dashboard");
     }
   }, [currentUser, activeView, isAdminOrAbove]);
@@ -1777,7 +1781,10 @@ export default function App() {
       title: t("Sistem & Panduan", "System & Help"),
       items: [
         ...(isAdminOrAbove
-          ? [{ id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings }]
+          ? [
+              { id: "users" as AppView, label: t("Pengguna & Akses", "Users & Access"), icon: UserCheck },
+              { id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings },
+            ]
           : []),
         { id: "guide", label: t("Panduan Sistem", "System Guide"), icon: HelpCircle },
       ],
@@ -1797,6 +1804,8 @@ export default function App() {
       ? t("Analisis & Pengingat", "Analysis & Reminders")
       : activeView === "reports"
       ? t("Laporan & Ekspor", "Reports & Exports")
+      : activeView === "users"
+      ? t("Pengguna & Akses", "Users & Access")
       : activeView === "settings"
       ? t("Konfigurasi Proyek", "Project Configuration")
       : activeView === "system-settings"
@@ -1811,8 +1820,7 @@ export default function App() {
     projectConfig.projectLead === DEFAULT_PROJECT_CONFIG.projectLead;
 
   const navigateView = (view: AppView) => {
-    if (view === "system-settings" && !isAdminOrAbove) return;
-    if (view === "settings" && !isAdminOrAbove) return;
+    if ((view === "system-settings" || view === "users" || view === "settings") && !isAdminOrAbove) return;
     setActiveView(view);
   };
 
@@ -2350,6 +2358,7 @@ export default function App() {
             }
           >
           {isPlaceholderProject &&
+            activeView !== "users" &&
             activeView !== "system-settings" &&
             activeView !== "guide" && (
               <section className="max-w-3xl mx-auto py-10 px-4">
@@ -2584,10 +2593,13 @@ export default function App() {
             />
           )}
 
+          {activeView === "users" && isAdminOrAbove && (
+            <UserManagementPanel currentUser={currentUser} departments={departments} />
+          )}
+
           {activeView === "system-settings" && isAdminOrAbove && (
             <SystemSettingsView
               currentUser={currentUser}
-              departments={departments}
               aiConfigStatus={aiConfigStatus}
               dbSyncState={dbSyncState}
               neonUser={neonUser}

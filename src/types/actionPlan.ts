@@ -344,6 +344,7 @@ export type AppView =
   | "members"
   | "ai"
   | "reports"
+  | "users"
   | "settings"
   | "system-settings"
   | "guide";

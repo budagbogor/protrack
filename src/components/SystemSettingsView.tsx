@@ -20,12 +20,10 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Users,
 } from "lucide-react";
 import type { AppSessionUser } from "../types/actionPlan";
 import type { PublicAiConfigStatus } from "./AiProviderModal";
 import type { NeonSessionUser } from "./NeonAuthModal";
-import { UserManagementPanel } from "./UserManagementPanel";
 
 interface EmailVaultStatus {
   configured: boolean;
@@ -78,7 +76,6 @@ interface WaLogItem {
 
 interface SystemSettingsViewProps {
   currentUser: AppSessionUser;
-  departments: string[];
   aiConfigStatus: PublicAiConfigStatus | null;
   dbSyncState: "loading" | "synced" | "saving" | "error";
   neonUser: NeonSessionUser | null;
@@ -95,7 +92,7 @@ interface SystemSettingsViewProps {
   onClearAllTasks: () => void;
 }
 
-type SettingsTab = "ai" | "messaging" | "users" | "neon" | "backup";
+type SettingsTab = "ai" | "messaging" | "neon" | "backup";
 
 function maskEmailDisplay(email: string): string {
   const trimmed = email.trim();
@@ -108,7 +105,6 @@ function maskEmailDisplay(email: string): string {
 
 export function SystemSettingsView({
   currentUser,
-  departments,
   aiConfigStatus,
   dbSyncState,
   neonUser,
@@ -127,7 +123,7 @@ export function SystemSettingsView({
   const isAdminOrAbove =
     currentUser.role === "super_admin" || currentUser.role === "admin";
   const [tab, setTab] = useState<SettingsTab>("ai");
-  const activeTab: SettingsTab = isAdminOrAbove ? tab : "users";
+  const activeTab: SettingsTab = isAdminOrAbove ? tab : "ai";
 
   // Messaging Vault state (Resend + Fonnte + Autopilot)
   const [emailStatus, setEmailStatus] = useState<EmailVaultStatus | null>(null);
@@ -479,11 +475,6 @@ export function SystemSettingsView({
       badgeOk: Boolean(emailStatus?.configured || waStatus?.configured),
     },
     {
-      id: "users",
-      label: "Pengguna & Akses",
-      icon: Users,
-    },
-    {
       id: "neon",
       label: "Neon DB & Cloud",
       icon: Cloud,
@@ -497,9 +488,7 @@ export function SystemSettingsView({
     },
   ];
 
-  const visibleTabs = isAdminOrAbove
-    ? tabs
-    : tabs.filter((item) => item.id === "users" || item.id === "backup");
+  const visibleTabs = isAdminOrAbove ? tabs : [];
 
   return (
     <div className="w-full space-y-6">
@@ -1238,11 +1227,6 @@ export function SystemSettingsView({
             )}
           </section>
         </div>
-      )}
-
-      {/* TAB 2.5: Pengguna & Hak Akses */}
-      {activeTab === "users" && (
-        <UserManagementPanel currentUser={currentUser} departments={departments} />
       )}
 
       {/* TAB 3: Neon DB & Cloud */}

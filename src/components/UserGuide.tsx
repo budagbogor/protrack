@@ -97,7 +97,7 @@ const FAQS = [
   },
   {
     q: "Bagaimana cara kerja peran Kepala Divisi dan alur persetujuan rencana?",
-    a: "Buat akun berperan 'Kepala Divisi' (wajib memilih 1 Departemen/Divisi) di menu Pengaturan → Pengguna & Akses atau Member Proyek. Kepala Divisi bebas menyusun rencana divisinya sendiri; otomatis berstatus 'Menunggu Review'. Project Leader lalu mengklik badge 'Menunggu Review' di Rencana Kerja untuk memilih 'Setujui' atau 'Minta Revisi' beserta catatan alasan.",
+    a: "Buat akun berperan 'Kepala Divisi' (wajib memilih 1 Departemen/Divisi) di menu 'Pengguna & Akses' di sidebar atau Member Proyek. Kepala Divisi bebas menyusun rencana divisinya sendiri; otomatis berstatus 'Menunggu Review'. Project Leader lalu mengklik badge 'Menunggu Review' di Rencana Kerja untuk memilih 'Setujui' atau 'Minta Revisi' beserta catatan alasan.",
   },
   {
     q: "Apa beda Finish-to-Start, Start-to-Start, Finish-to-Finish, Start-to-Finish, dan Manual?",
