@@ -142,7 +142,11 @@ export function canActorManageRole(
 ): boolean {
   if (actorRole === "super_admin") return true;
   if (actorRole === "admin") {
-    return targetRole === "dept_lead" || targetRole === "member";
+    return (
+      targetRole === "admin" ||
+      targetRole === "dept_lead" ||
+      targetRole === "member"
+    );
   }
   return false;
 }
@@ -542,8 +546,8 @@ export async function updateAppUser(
 }
 
 export async function deleteAppUser(actor: PublicAppUser, targetId: string): Promise<void> {
-  if (actor.role !== "super_admin") {
-    const err = new Error("Hanya Super Admin yang dapat menghapus akun pengguna.") as Error & {
+  if (actor.role !== "super_admin" && actor.role !== "admin") {
+    const err = new Error("Anda tidak memiliki izin menghapus akun pengguna.") as Error & {
       status?: number;
     };
     err.status = 403;
@@ -561,6 +565,13 @@ export async function deleteAppUser(actor: PublicAppUser, targetId: string): Pro
   if (!row) {
     const err = new Error("Akun pengguna tidak ditemukan.") as Error & { status?: number };
     err.status = 404;
+    throw err;
+  }
+  if (actor.role !== "super_admin" && row.role === "super_admin") {
+    const err = new Error("Anda tidak memiliki izin menghapus akun ini.") as Error & {
+      status?: number;
+    };
+    err.status = 403;
     throw err;
   }
   if (row.role === "super_admin" && row.is_active) {

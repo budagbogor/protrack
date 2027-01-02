@@ -562,7 +562,7 @@ export function createApiApp(): express.Express {
 
   app.delete(
     "/api/auth/users/:id",
-    requireRoles(["super_admin"]),
+    requireRoles(["super_admin", "admin"]),
     async (req: AuthedRequest, res) => {
       try {
         await deleteAppUser(req.appUser!, sanitizeText(req.params.id || "", 80));
@@ -594,7 +594,7 @@ export function createApiApp(): express.Express {
   app.use("/api/ai", requireAuth);
   app.use("/api/email/status", requireAuth);
   app.use("/api/whatsapp/status", requireAuth);
-  app.delete("/api/neon/projects", requireRoles(["super_admin"]));
+  app.delete("/api/neon/projects", requireRoles(["super_admin", "admin"]));
   app.delete("/api/neon/projects/:id", requireRoles(["super_admin", "admin"]));
   app.use("/api/neon", requireAuth);
 

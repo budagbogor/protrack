@@ -2612,7 +2612,7 @@ export default function App() {
               onOpenNewProject={isAdminOrAbove ? () => setNewProjectWizardOpen(true) : undefined}
               onOpenAddTask={canPlanTasks ? openAddTaskModal : undefined}
               onOpenDeptManager={isAdminOrAbove ? () => setDeptModalOpen(true) : undefined}
-              onOpenResetModal={isSuperAdmin ? () => navigateView("system-settings") : undefined}
+              onOpenResetModal={isAdminOrAbove ? () => navigateView("system-settings") : undefined}
               onGoToView={navigateView}
             />
           )}
@@ -2720,7 +2720,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {dataModalOpen && isSuperAdmin && (
+      {dataModalOpen && isAdminOrAbove && (
         <Suspense fallback={null}>
           <DataManagementModal
             isOpen={dataModalOpen}

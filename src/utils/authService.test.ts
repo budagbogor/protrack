@@ -38,7 +38,7 @@ describe("authService", () => {
     assert.equal(canActorManageRole("super_admin", "member"), true);
 
     assert.equal(canActorManageRole("admin", "super_admin"), false);
-    assert.equal(canActorManageRole("admin", "admin"), false);
+    assert.equal(canActorManageRole("admin", "admin"), true);
     assert.equal(canActorManageRole("admin", "dept_lead"), true);
     assert.equal(canActorManageRole("admin", "member"), true);
 

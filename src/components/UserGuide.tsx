@@ -154,7 +154,7 @@ export function UserGuide({
     if (!isSuperAdmin && faq.q.includes("API Key AI")) return false;
     return true;
   }).map((faq) => {
-    if (!isSuperAdmin && faq.q.includes("salah menghapus tugas")) {
+    if (!isAdminOrAbove && faq.q.includes("salah menghapus tugas")) {
       return {
         ...faq,
         a: "Segera setelah menghapus tugas, klik tombol 'Urungkan' di notifikasi pojok kanan bawah untuk memulihkannya. Untuk cadangan offline, gunakan menu 'Laporan' untuk mengunduh Laporan PDF atau Ekspor Excel (.xlsx).",
@@ -817,7 +817,7 @@ export function UserGuide({
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
               Arti Warna Status &amp; Persetujuan
             </h3>
-            {isSuperAdmin && onOpenResetModal && (
+            {isAdminOrAbove && onOpenResetModal && (
               <button
                 type="button"
                 onClick={onOpenResetModal}

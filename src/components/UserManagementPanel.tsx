@@ -66,6 +66,7 @@ export function UserManagementPanel({
   title = "Manajemen Akun Login & Hak Akses",
 }: UserManagementPanelProps) {
   const isSuperAdmin = currentUser.role === "super_admin";
+  const isAdminOrAbove = isSuperAdmin || currentUser.role === "admin";
 
   const [users, setUsers] = useState<AppSessionUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -146,8 +147,10 @@ export function UserManagementPanel({
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
-          role: isSuperAdmin
-            ? role
+          role: isAdminOrAbove
+            ? role === "super_admin" && !isSuperAdmin
+              ? "admin"
+              : role
             : role === "dept_lead"
             ? "dept_lead"
             : "member",
@@ -259,7 +262,7 @@ export function UserManagementPanel({
           <div>
             <h3 className="text-sm font-bold text-slate-900">{title}</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {isSuperAdmin
+              {isAdminOrAbove
                 ? "Anda dapat membuat & mengatur akun Admin, Kepala Divisi, maupun Member proyek."
                 : "Admin dapat membuat & mengatur akun Kepala Divisi dan Member proyek."}
             </p>
@@ -383,7 +386,7 @@ export function UserManagementPanel({
                   onChange={(e) => handleRoleChange(e.target.value as AppUserRole)}
                   className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  {isSuperAdmin && <option value="admin">Admin (Project Leader)</option>}
+                  {isAdminOrAbove && <option value="admin">Admin (Project Leader)</option>}
                   <option value="dept_lead">Kepala Divisi (Kelola Divisi)</option>
                   <option value="member">Member / User (Update Tugas)</option>
                 </select>
@@ -506,8 +509,7 @@ export function UserManagementPanel({
                 const isSelf = u.id === currentUser.id;
                 const canManageTarget =
                   isSuperAdmin ||
-                  (currentUser.role === "admin" &&
-                    (u.role === "member" || u.role === "dept_lead"));
+                  (currentUser.role === "admin" && u.role !== "super_admin");
                 return (
                   <div
                     key={u.id}
@@ -554,7 +556,7 @@ export function UserManagementPanel({
                             aria-label={`Ubah peran ${u.name}`}
                             className="h-7 px-2 text-[11px] bg-white border border-slate-300 rounded-md"
                           >
-                            {isSuperAdmin && <option value="admin">Admin</option>}
+                            {isAdminOrAbove && <option value="admin">Admin</option>}
                             <option value="dept_lead">Kepala Divisi</option>
                             <option value="member">Member</option>
                           </select>
@@ -583,7 +585,7 @@ export function UserManagementPanel({
                           )}
                           {u.isActive ? "Nonaktifkan" : "Aktifkan"}
                         </button>
-                        {isSuperAdmin && (
+                        {isAdminOrAbove && (
                           <button
                             type="button"
                             onClick={() => void handleDeleteUser(u)}

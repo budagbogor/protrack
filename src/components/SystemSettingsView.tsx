@@ -119,8 +119,12 @@ export function SystemSettingsView({
 }: SystemSettingsViewProps) {
   const isSuperAdmin = currentUser.role === "super_admin";
   const [tab, setTab] = useState<SettingsTab>(isSuperAdmin ? "ai" : "users");
-  // Non-Super Admin (Admin) users are limited to the user management tab.
-  const activeTab: SettingsTab = isSuperAdmin ? tab : "users";
+  // Non-Super Admin (Admin) users have access to users & backup tabs without exposing credentials.
+  const activeTab: SettingsTab = isSuperAdmin
+    ? tab
+    : tab === "backup"
+    ? "backup"
+    : "users";
 
   // Messaging Vault state (Resend + Fonnte + Autopilot)
   const [emailStatus, setEmailStatus] = useState<EmailVaultStatus | null>(null);
@@ -478,7 +482,9 @@ export function SystemSettingsView({
     },
   ];
 
-  const visibleTabs = isSuperAdmin ? tabs : tabs.filter((item) => item.id === "users");
+  const visibleTabs = isSuperAdmin
+    ? tabs
+    : tabs.filter((item) => item.id === "users" || item.id === "backup");
 
   return (
     <div className="w-full space-y-6">
@@ -490,7 +496,7 @@ export function SystemSettingsView({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900">
-              {isSuperAdmin ? "Pusat Pengaturan Sistem & Kredensial" : "Pengaturan Pengguna & Akses"}
+              {isSuperAdmin ? "Pusat Pengaturan Sistem & Kredensial" : "Pengaturan Akses & Cadangan Data"}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {isSuperAdmin ? (
@@ -499,7 +505,7 @@ export function SystemSettingsView({
                 </>
               ) : (
                 <>
-                  Kelola akun Kepala Divisi dan Member proyek. Pengaturan jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
+                  Kelola akun pengguna, cadangan data, dan reset workspace. Pengaturan jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
                 </>
               )}
             </p>
@@ -1252,7 +1258,7 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 4: Cadangan & Reset Data */}
-      {isSuperAdmin && activeTab === "backup" && (
+      {activeTab === "backup" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div>
