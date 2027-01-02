@@ -176,4 +176,57 @@ describe("wizardDraft persistence", () => {
     assert.equal(hasWizardDraft(storage), false);
     assert.equal(loadWizardDraft(storage), null);
   });
+
+  it("saves and restores a 4-step draft including sharedGoal, KPIs, and task kpiId", () => {
+    const storage = createMockStorage();
+    const savedAt = saveWizardDraft(
+      {
+        step: 4,
+        config: {
+          ...DEFAULT_PROJECT_CONFIG,
+          projectTitle: "Branch Opening Jakarta",
+          projectLead: "Rina",
+          sharedGoal: "Go-live on time with 500 early customers",
+          kpis: [
+            {
+              id: "kpi-s1",
+              title: "Early Customers",
+              scope: "SHARED",
+              metricUnit: "customers",
+              targetValue: 500,
+              currentValue: 100,
+              weight: 60,
+            },
+          ],
+        },
+        departments: ["Operation", "Marketing"],
+        templateChoice: "blank",
+        draftActivities: [
+          {
+            tempId: "act-10",
+            title: "Launch Campaign",
+            description: "Opening teaser",
+            department: "Marketing",
+            phase: "Eksekusi",
+            pic: "Siti",
+            startDate: "2027-01-05",
+            deadline: "2027-01-15",
+            priority: "Tinggi",
+            dependencyType: "MANUAL",
+            kpiId: "kpi-s1",
+          },
+        ],
+      },
+      storage
+    );
+
+    assert.ok(savedAt);
+    const restored = loadWizardDraft(storage);
+    assert.ok(restored);
+    assert.equal(restored.step, 4);
+    assert.equal(restored.config.sharedGoal, "Go-live on time with 500 early customers");
+    assert.equal(restored.config.kpis?.length, 1);
+    assert.equal(restored.config.kpis?.[0].weight, 60);
+    assert.equal(restored.draftActivities[0].kpiId, "kpi-s1");
+  });
 });

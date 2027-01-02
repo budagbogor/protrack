@@ -23,12 +23,13 @@ export interface WizardDraftActivity {
   dependencyType: TaskDependencyType;
   predecessorTempId?: string;
   dependencyLagDays?: number;
+  kpiId?: string;
 }
 
 export interface WizardDraftPayload {
   version: 1;
   savedAt: string;
-  step: 1 | 2 | 3;
+  step: 1 | 2 | 3 | 4;
   config: ProjectConfig;
   departments: string[];
   templateChoice: WizardTemplateChoice;
@@ -54,6 +55,8 @@ export function hasMeaningfulWizardDraft(draft: {
     draft.config.projectTitle?.trim() ||
       draft.config.projectDescription?.trim() ||
       draft.config.projectLead?.trim() ||
+      draft.config.sharedGoal?.trim() ||
+      (draft.config.kpis?.length || 0) > 0 ||
       draft.draftActivities.length > 0
   );
 }
@@ -110,8 +113,10 @@ export function loadWizardDraft(
       return null;
     }
 
-    let step: 1 | 2 | 3 =
-      parsed.step === 1 || parsed.step === 2 || parsed.step === 3 ? parsed.step : 1;
+    let step: 1 | 2 | 3 | 4 =
+      parsed.step === 1 || parsed.step === 2 || parsed.step === 3 || parsed.step === 4
+        ? parsed.step
+        : 1;
     if (step > 1 && (!config.projectTitle?.trim() || !config.projectLead?.trim())) {
       step = 1;
     }

@@ -57,6 +57,7 @@ interface ExecutiveDashboardProps {
   activeScope: RoleScope;
   simulatedDate: string;
   projectConfig: ProjectConfig;
+  teamMembersCount?: number;
   canManageSharedKpi?: boolean;
   editableKpiDepartment?: string;
   onUpdateSharedGoal?: (goal: string) => void;
@@ -65,7 +66,7 @@ interface ExecutiveDashboardProps {
   onSelectDepartment: (dept: Department) => void;
   onSelectPhase: (phase: PmbokPhase) => void;
   onOpenUpdateModal: (task: ActionTask) => void;
-  onNavigateView: (view: "tracker" | "ai") => void;
+  onNavigateView: (view: "tracker" | "ai" | "members") => void;
 }
 
 interface DrilldownFilter {
@@ -81,6 +82,7 @@ export function ExecutiveDashboard({
   activeScope,
   simulatedDate,
   projectConfig,
+  teamMembersCount = 0,
   canManageSharedKpi = false,
   editableKpiDepartment = "",
   onUpdateSharedGoal,
@@ -94,6 +96,7 @@ export function ExecutiveDashboard({
   const { lang, t } = useLanguage();
   const [chartTab, setChartTab] = useState<"dept" | "trend">("dept");
   const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(null);
+  const [setupStripDismissed, setSetupStripDismissed] = useState(false);
 
   const scopedTasks = useMemo(
     () =>
@@ -233,8 +236,91 @@ export function ExecutiveDashboard({
     },
   ];
 
+  const setupSteps = useMemo(() => {
+    const hasGoalOrKpi =
+      Boolean(projectConfig.sharedGoal?.trim()) || (projectConfig.kpis?.length || 0) > 0;
+    const hasMembers = teamMembersCount > 0;
+    const hasPlansAndBaseline =
+      tasks.length > 0 && tasks.some((tk) => Boolean(tk.baselineDeadline));
+    return [
+      {
+        id: "created",
+        label: t("Proyek Dibuat", "Project Created"),
+        done: true,
+        onClick: undefined as (() => void) | undefined,
+      },
+      {
+        id: "kpi",
+        label: t("Tujuan & KPI", "Goals & KPIs"),
+        done: hasGoalOrKpi,
+        onClick: () =>
+          document.getElementById("kpi-alignment-panel")?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          }),
+      },
+      {
+        id: "members",
+        label: t("Member Tim", "Team Members"),
+        done: hasMembers,
+        onClick: () => onNavigateView("members"),
+      },
+      {
+        id: "plans",
+        label: t("Rencana & Baseline", "Plans & Baseline"),
+        done: hasPlansAndBaseline,
+        onClick: () => onNavigateView("tracker"),
+      },
+    ];
+  }, [projectConfig.sharedGoal, projectConfig.kpis, teamMembersCount, tasks, onNavigateView, t]);
+
+  const completedSetupCount = setupSteps.filter((s) => s.done).length;
+  const showSetupStrip =
+    canManageSharedKpi && !setupStripDismissed && completedSetupCount < setupSteps.length;
+
   return (
     <div className="space-y-6">
+      {showSetupStrip && (
+        <section
+          aria-label={t("Progres Setup Proyek", "Project Setup Progress")}
+          className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-4 py-3 flex flex-col xl:flex-row xl:items-center justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-950">
+            <span className="font-bold">
+              {t("Alur Setup Proyek", "Project Setup Flow")} ({completedSetupCount}/4):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {setupSteps.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={!s.onClick}
+                  onClick={s.onClick}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                    s.done
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-white text-blue-800 border-blue-300 hover:bg-blue-100/70 cursor-pointer"
+                  } ${!s.onClick ? "cursor-default" : "cursor-pointer"}`}
+                >
+                  <span className="font-mono text-[10px]">
+                    {s.done ? "✓" : `${idx + 1}.`}
+                  </span>
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSetupStripDismissed(true)}
+            aria-label={t("Tutup panduan setup", "Dismiss setup strip")}
+            className="self-end xl:self-auto p-1 text-blue-700/70 hover:text-blue-950 hover:bg-blue-100 rounded-md cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+
       <section aria-label="Ringkasan Metrik Kesiapan">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {kpiCards.map((card) => {
@@ -270,16 +356,18 @@ export function ExecutiveDashboard({
       </section>
 
       {/* Kesimpulan Analisa Proyek */}
-      <KpiAlignmentPanel
-        sharedGoal={projectConfig.sharedGoal}
-        kpis={projectConfig.kpis}
-        departments={departments}
-        tasks={tasks}
-        canManageSharedKpi={canManageSharedKpi}
-        editableDepartment={editableKpiDepartment}
-        onUpdateSharedGoal={onUpdateSharedGoal}
-        onSaveKpis={onSaveKpis}
-      />
+      <div id="kpi-alignment-panel" className="scroll-mt-24">
+        <KpiAlignmentPanel
+          sharedGoal={projectConfig.sharedGoal}
+          kpis={projectConfig.kpis}
+          departments={departments}
+          tasks={tasks}
+          canManageSharedKpi={canManageSharedKpi}
+          editableDepartment={editableKpiDepartment}
+          onUpdateSharedGoal={onUpdateSharedGoal}
+          onSaveKpis={onSaveKpis}
+        />
+      </div>
 
       {bottlenecks.length > 0 && (
         <section

@@ -4,6 +4,11 @@
 const EXACT_PHRASE_MAP: Record<string, string> = {
   // Navigation & Views
   "Navigasi Utama": "Main Navigation",
+  "Pantau & Kendalikan": "Monitor & Control",
+  "Setup Proyek": "Project Setup",
+  "Sistem & Panduan": "System & Help",
+  "Tujuan & KPI": "Goals & KPIs",
+  "Tinjau & Simpan": "Review & Save",
   "Ringkasan Eksekutif": "Executive Summary",
   "Rencana Kerja": "Action Plans",
   "Daftar Rencana Kerja": "Action Plan Tracker",

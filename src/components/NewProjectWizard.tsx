@@ -16,6 +16,7 @@ import {
   Rocket,
   RotateCcw,
   Save,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
   PRIORITY_OPTIONS,
   PmbokPhase,
   ProjectConfig,
+  ProjectKpi,
   ProjectWorkspace,
   TaskDependencyType,
   TaskPriority,
@@ -41,12 +43,14 @@ import {
 import {
   addDaysToDate,
   addMonthsToDate,
+  computeKpiProgressPct,
   countWorkdays,
   diffDays,
   formatDateIndo,
   generateProjectCode,
   generateUniqueTaskId,
 } from "../utils/trackerAnalytics";
+import { useLanguage } from "../i18n/LanguageContext";
 import {
   addWorkdaysSkippingHolidays,
   countWorkdaysExcludingHolidays,
@@ -274,7 +278,8 @@ export function NewProjectWizard({
   onClose,
   onCreateProject,
 }: NewProjectWizardProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const { t } = useLanguage();
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [errorMsg, setErrorMsg] = useState("");
 
   // Step 1: Project Config & Departments
@@ -292,7 +297,15 @@ export function NewProjectWizard({
   const [newDeptName, setNewDeptName] = useState("");
   const [templateChoice, setTemplateChoice] = useState<WizardTemplateChoice>("pmbok-basic");
 
-  // Step 2: Activity Plan Drafts
+  // Step 2: Optional Goals & KPI drafts (stored directly in config.sharedGoal & config.kpis)
+  const [kpiTitle, setKpiTitle] = useState("");
+  const [kpiScope, setKpiScope] = useState<string>("SHARED");
+  const [kpiWeight, setKpiWeight] = useState<string>("");
+  const [kpiTarget, setKpiTarget] = useState<number>(100);
+  const [kpiCurrent, setKpiCurrent] = useState<number>(0);
+  const [kpiUnit, setKpiUnit] = useState("%");
+
+  // Step 3: Activity Plan Drafts
   const [draftActivities, setDraftActivities] = useState<WizardDraftActivity[]>([]);
   const [actTitle, setActTitle] = useState("");
   const [actDesc, setActDesc] = useState("");
@@ -313,6 +326,7 @@ export function NewProjectWizard({
   const [actDependencyType, setActDependencyType] = useState<TaskDependencyType>("MANUAL");
   const [actPredecessorTempId, setActPredecessorTempId] = useState("");
   const [actLagDays, setActLagDays] = useState<number>(0);
+  const [actKpiId, setActKpiId] = useState("");
   const [editingTempId, setEditingTempId] = useState<string | null>(null);
 
   // Draft auto-save & close-confirmation state
@@ -348,6 +362,12 @@ export function NewProjectWizard({
     setDepartments([...DEFAULT_DEPARTMENTS]);
     setNewDeptName("");
     setTemplateChoice("pmbok-basic");
+    setKpiTitle("");
+    setKpiScope("SHARED");
+    setKpiWeight("");
+    setKpiTarget(100);
+    setKpiCurrent(0);
+    setKpiUnit("%");
     setDraftActivities([]);
     setActTitle("");
     setActDesc("");
@@ -364,6 +384,7 @@ export function NewProjectWizard({
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
+    setActKpiId("");
     setEditingTempId(null);
     setRestoredFromDraft(false);
     setLastDraftSavedAt(null);
@@ -624,6 +645,12 @@ export function NewProjectWizard({
     }
 
     setErrorMsg("");
+    setKpiScope("SHARED");
+    setStep(2);
+  };
+
+  const handleGoToStep3 = () => {
+    setErrorMsg("");
     if (draftActivities.length === 0 && templateChoice !== "blank") {
       setDraftActivities(
         buildTemplateActivities(
@@ -641,7 +668,47 @@ export function NewProjectWizard({
     setActDeadline(
       addDaysToDate(config.startDate, Math.min(14, Math.max(1, diffDays(config.startDate, config.endDate))))
     );
-    setStep(2);
+    setStep(3);
+  };
+
+  const handleAddDraftKpi = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kpiTitle.trim()) {
+      setErrorMsg(t("Nama KPI wajib diisi.", "KPI name is required."));
+      return;
+    }
+    const parsedW = kpiWeight.trim() ? Number(kpiWeight) : undefined;
+    const safeWeight =
+      parsedW && Number.isFinite(parsedW) && parsedW > 0
+        ? Math.round(Math.min(100, parsedW) * 100) / 100
+        : undefined;
+    const entry: ProjectKpi = {
+      id: `kpi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: kpiTitle.trim(),
+      scope: kpiScope === "SHARED" ? "SHARED" : kpiScope,
+      metricUnit: kpiUnit.trim() || "%",
+      targetValue: Math.max(1, Number(kpiTarget) || 100),
+      currentValue: Math.max(0, Number(kpiCurrent) || 0),
+      ...(safeWeight ? { weight: safeWeight } : {}),
+    };
+    setConfig((prev) => ({ ...prev, kpis: [...(prev.kpis || []), entry] }));
+    setKpiTitle("");
+    setKpiWeight("");
+    setKpiTarget(100);
+    setKpiCurrent(0);
+    setKpiUnit("%");
+    setErrorMsg("");
+  };
+
+  const handleRemoveDraftKpi = (id: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      kpis: (prev.kpis || []).filter((k) => k.id !== id),
+    }));
+    if (actKpiId === id) setActKpiId("");
+    setDraftActivities((prev) =>
+      prev.map((a) => (a.kpiId === id ? { ...a, kpiId: undefined } : a))
+    );
   };
 
   const handleApplyTemplateNow = (tpl: WizardTemplateChoice) => {
@@ -686,6 +753,7 @@ export function NewProjectWizard({
     setActDependencyType(item.dependencyType || "MANUAL");
     setActPredecessorTempId(item.predecessorTempId || "");
     setActLagDays(item.dependencyLagDays || 0);
+    setActKpiId(item.kpiId || "");
     setActDurationDays(
       Math.max(
         1,
@@ -710,6 +778,7 @@ export function NewProjectWizard({
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
+    setActKpiId("");
     setErrorMsg("");
   };
 
@@ -777,6 +846,7 @@ export function NewProjectWizard({
               dependencyType: nextDepType,
               predecessorTempId: nextPred,
               dependencyLagDays: nextLag,
+              kpiId: actKpiId || undefined,
             }
           : a
       );
@@ -788,6 +858,7 @@ export function NewProjectWizard({
       setActDependencyType("MANUAL");
       setActPredecessorTempId("");
       setActLagDays(0);
+      setActKpiId("");
       setErrorMsg("");
       return;
     }
@@ -806,6 +877,7 @@ export function NewProjectWizard({
       dependencyType: nextDepType,
       predecessorTempId: nextPred,
       dependencyLagDays: nextLag,
+      kpiId: actKpiId || undefined,
     };
     setDraftActivities((prev) => recalculateDrafts([...prev, next]));
     setActTitle("");
@@ -814,6 +886,7 @@ export function NewProjectWizard({
     setActDependencyType("MANUAL");
     setActPredecessorTempId("");
     setActLagDays(0);
+    setActKpiId("");
     setErrorMsg("");
   };
 
@@ -892,6 +965,7 @@ export function NewProjectWizard({
         dependencyType: draft.dependencyType || "MANUAL",
         predecessorId: undefined,
         dependencyLagDays: draft.dependencyType === "MANUAL" ? 0 : draft.dependencyLagDays || 0,
+        kpiId: draft.kpiId || undefined,
         progress: 0,
         status: "Not Started",
         priority: draft.priority,
@@ -945,10 +1019,17 @@ export function NewProjectWizard({
   };
 
   const stepsMeta = [
-    { num: 1 as const, label: "Pengaturan Project", icon: FolderPlus },
-    { num: 2 as const, label: "Activity Plan & Target", icon: ListTodo },
-    { num: 3 as const, label: "Siap Monitoring", icon: Rocket },
+    { num: 1 as const, label: t("Pengaturan Project", "Project Setup"), icon: FolderPlus },
+    { num: 2 as const, label: t("Tujuan & KPI", "Goals & KPIs"), icon: Target },
+    { num: 3 as const, label: t("Activity Plan & Target", "Action Plan & Targets"), icon: ListTodo },
+    { num: 4 as const, label: t("Tinjau & Simpan", "Review & Save"), icon: Rocket },
   ];
+
+  const wizardSharedWeightTotal = Math.round(
+    (config.kpis || [])
+      .filter((k) => k.scope === "SHARED")
+      .reduce((sum, k) => sum + (Number(k.weight) > 0 ? Number(k.weight) : 0), 0) * 100
+  ) / 100;
 
   return (
     <div
@@ -1001,7 +1082,7 @@ export function NewProjectWizard({
 
         {/* Stepper */}
         <div className="px-6 py-3 border-b border-slate-200 bg-white">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {stepsMeta.map((s) => {
               const Icon = s.icon;
               const isCurrent = step === s.num;
@@ -1061,7 +1142,10 @@ export function NewProjectWizard({
                   Proyek belum disimpan ke database (Neon DB)
                 </div>
                 <p className="text-[11px] text-amber-900/80 mt-0.5">
-                  Draft Anda sudah tersimpan otomatis di browser ({draftActivities.length} Activity Plan). Pilih simpan draft jika ingin melanjutkan nanti, atau selesaikan di Langkah 3 untuk menyimpan ke Neon DB.
+                  {t(
+                    `Draft Anda sudah tersimpan otomatis di browser (${draftActivities.length} Activity Plan). Pilih simpan draft jika ingin melanjutkan nanti, atau selesaikan di Langkah 4 untuk menyimpan ke Neon DB.`,
+                    `Your draft is auto-saved in this browser (${draftActivities.length} Action Plans). Choose save draft to resume later, or finish at Step 4 to save to Neon DB.`
+                  )}
                 </p>
               </div>
             </div>
@@ -1102,7 +1186,11 @@ export function NewProjectWizard({
                   {draftActivities.length > 0
                     ? ` (${draftActivities.length} Activity Plan)`
                     : ""}
-                  . Klik <strong>Simpan</strong> di Langkah 3 agar tersimpan permanen ke Neon DB.
+                  . {t("Klik", "Click")} <strong>{t("Simpan", "Save")}</strong>{" "}
+                  {t(
+                    "di Langkah 4 agar tersimpan permanen ke Neon DB.",
+                    "at Step 4 to save permanently to Neon DB."
+                  )}
                 </span>
               </div>
               {confirmResetDraftOpen ? (
@@ -1475,6 +1563,229 @@ export function NewProjectWizard({
           )}
 
           {step === 2 && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                    <Target className="w-4 h-4 text-indigo-600" aria-hidden="true" />
+                    <span>{t("Tujuan Bersama & KPI (Opsional)", "Shared Goal & KPIs (Optional)")}</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {t(
+                      "Tetapkan 1 tujuan bersama serta satu atau lebih KPI Bersama / Divisi. Anda juga bisa melewatinya dan melengkapi nanti di Dashboard.",
+                      "Define a shared goal plus one or more Shared or Division KPIs. You can also skip this step and complete it later on the Dashboard."
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="font-mono text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full tabular-nums">
+                    {(config.kpis || []).length} KPI
+                  </span>
+                  {wizardSharedWeightTotal > 0 && (
+                    <span
+                      className={`font-mono text-[11px] font-semibold px-2.5 py-1 rounded-full border tabular-nums ${
+                        Math.abs(wizardSharedWeightTotal - 100) < 0.01
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {t("Total Bobot", "Total Weight")}: {wizardSharedWeightTotal}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  {t("Tujuan Bersama Proyek (Shared Goal)", "Project Shared Goal")}
+                </label>
+                <input
+                  type="text"
+                  value={config.sharedGoal || ""}
+                  onChange={(e) =>
+                    setConfig((prev) => ({ ...prev, sharedGoal: e.target.value }))
+                  }
+                  placeholder={t(
+                    "Contoh: Go-Live tepat waktu dengan 100% kesiapan seluruh divisi",
+                    "e.g. Go-Live on time with 100% readiness across all divisions"
+                  )}
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+              </div>
+
+              <form
+                onSubmit={handleAddDraftKpi}
+                className="p-4 rounded-xl bg-indigo-50/40 border border-indigo-200/80 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-5">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Nama KPI *", "KPI Name *")}
+                    </label>
+                    <input
+                      type="text"
+                      value={kpiTitle}
+                      onChange={(e) => {
+                        setKpiTitle(e.target.value);
+                        setErrorMsg("");
+                      }}
+                      placeholder={t(
+                        "Contoh: Peningkatan Unit Entry / Sales",
+                        "e.g. Customer Acquisition / Readiness"
+                      )}
+                      className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Cakupan", "Scope")}
+                    </label>
+                    <select
+                      value={kpiScope}
+                      onChange={(e) => setKpiScope(e.target.value)}
+                      className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="SHARED">{t("KPI Bersama", "Shared KPI")}</option>
+                      {departments.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Bobot (%)", "Weight (%)")}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      value={kpiWeight}
+                      onChange={(e) => setKpiWeight(e.target.value)}
+                      placeholder="cth: 50"
+                      className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Satuan", "Unit")}
+                    </label>
+                    <input
+                      type="text"
+                      value={kpiUnit}
+                      onChange={(e) => setKpiUnit(e.target.value)}
+                      placeholder="% / unit"
+                      className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Aktual", "Actual")}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={kpiCurrent}
+                      onChange={(e) => setKpiCurrent(Number(e.target.value))}
+                      className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      {t("Target", "Target")}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      value={kpiTarget}
+                      onChange={(e) => setKpiTarget(Number(e.target.value))}
+                      className="w-full h-9 px-2.5 text-xs font-mono bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <button
+                      type="submit"
+                      className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{t("Tambah KPI", "Add KPI")}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {(config.kpis || []).length === 0 ? (
+                <div className="py-8 text-center border border-dashed border-slate-200 rounded-lg bg-slate-50/40">
+                  <Target className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+                  <p className="text-xs font-medium text-slate-600">
+                    {t(
+                      "Belum ada KPI ditambahkan. Anda bisa menambahkannya di atas atau lanjut langsung ke Action Plan.",
+                      "No KPIs added yet. Add one above or continue straight to Action Plans."
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                  {(config.kpis || []).map((kpi, idx) => (
+                    <div
+                      key={kpi.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-mono text-slate-400">
+                            #{idx + 1}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${
+                              kpi.scope === "SHARED"
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : "bg-teal-50 text-teal-700 border-teal-200"
+                            }`}
+                          >
+                            {kpi.scope === "SHARED" ? t("KPI Bersama", "Shared KPI") : kpi.scope}
+                          </span>
+                          {kpi.weight && kpi.weight > 0 && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                              {t("Bobot", "Weight")} {kpi.weight}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900 truncate mt-0.5">
+                          {kpi.title}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="text-right font-mono tabular-nums">
+                          <div className="text-xs font-bold text-slate-900">
+                            {computeKpiProgressPct(kpi)}%
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {kpi.currentValue.toLocaleString("id-ID")} /{" "}
+                            {kpi.targetValue.toLocaleString("id-ID")} {kpi.metricUnit}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftKpi(kpi.id)}
+                          className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          aria-label={t("Hapus KPI", "Delete KPI")}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 3 && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1916,6 +2227,28 @@ export function NewProjectWizard({
                   </div>
                 </div>
 
+                {(config.kpis || []).length > 0 && (
+                  <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <label className="text-[11px] font-medium text-slate-600 shrink-0">
+                      {t("Terkait KPI (Opsional):", "Linked KPI (Optional):")}
+                    </label>
+                    <select
+                      value={actKpiId}
+                      onChange={(e) => setActKpiId(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500"
+                    >
+                      <option value="">
+                        {t("Tidak terhubung ke KPI", "Not linked to a KPI")}
+                      </option>
+                      {(config.kpis || []).map((k) => (
+                        <option key={k.id} value={k.id}>
+                          [{k.scope === "SHARED" ? t("KPI Bersama", "Shared KPI") : k.scope}] {k.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-0.5">
                   <span>
                     Target selesai otomatis menghitung{" "}
@@ -2059,7 +2392,7 @@ export function NewProjectWizard({
             </div>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <div className="space-y-5">
               <div className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-950">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -2121,10 +2454,35 @@ export function NewProjectWizard({
                     {draftActivities.length} Activity Plan
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                    {departments.length} Divisi Terlibat
+                    {departments.length} Divisi Terlibat · {(config.kpis || []).length} KPI
                   </div>
                 </div>
               </div>
+
+              {(config.sharedGoal?.trim() || (config.kpis || []).length > 0) && (
+                <div className="p-3.5 rounded-lg border border-indigo-200/80 bg-indigo-50/40 space-y-1.5 text-xs">
+                  <div className="font-semibold text-indigo-900 flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 text-indigo-600" aria-hidden="true" />
+                    <span>{t("Tujuan Bersama & KPI", "Shared Goal & KPIs")}</span>
+                  </div>
+                  {config.sharedGoal?.trim() && (
+                    <p className="text-slate-700">{config.sharedGoal}</p>
+                  )}
+                  {(config.kpis || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(config.kpis || []).map((k) => (
+                        <span
+                          key={k.id}
+                          className="px-2 py-0.5 text-[11px] bg-white border border-indigo-200 rounded-full text-slate-700 font-medium"
+                        >
+                          {k.title}
+                          {k.weight && k.weight > 0 ? ` (${k.weight}%)` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700 uppercase tracking-wide">
@@ -2161,20 +2519,20 @@ export function NewProjectWizard({
                 type="button"
                 onClick={() => {
                   setErrorMsg("");
-                  setStep((s) => (s === 3 ? 2 : 1));
+                  setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1));
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Kembali</span>
+                <span>{t("Kembali", "Back")}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleRequestClose}
-                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
               >
-                Batal
+                {t("Batal", "Cancel")}
               </button>
             )}
           </div>
@@ -2184,9 +2542,9 @@ export function NewProjectWizard({
               <button
                 type="button"
                 onClick={validateStep1AndContinue}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
               >
-                <span>Lanjut ke Activity Plan</span>
+                <span>{t("Lanjut ke Tujuan & KPI", "Continue to Goals & KPIs")}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -2194,18 +2552,29 @@ export function NewProjectWizard({
             {step === 2 && (
               <button
                 type="button"
-                onClick={() => {
-                  setErrorMsg("");
-                  setStep(3);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700"
+                onClick={handleGoToStep3}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
               >
-                <span>Tinjau & Siap Monitoring</span>
+                <span>{t("Lanjut ke Activity Plan", "Continue to Action Plans")}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
 
             {step === 3 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg("");
+                  setStep(4);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
+              >
+                <span>{t("Tinjau & Simpan", "Review & Save")}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {step === 4 && (
               <>
                 <button
                   type="button"
@@ -2213,7 +2582,7 @@ export function NewProjectWizard({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 cursor-pointer"
                 >
                   <ListTodo className="w-3.5 h-3.5" />
-                  <span>Simpan &amp; Buka Rencana Kerja</span>
+                  <span>{t("Simpan & Buka Rencana Kerja", "Save & Open Action Plans")}</span>
                 </button>
                 <button
                   type="button"
@@ -2221,7 +2590,7 @@ export function NewProjectWizard({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>Simpan &amp; Mulai Project</span>
+                  <span>{t("Simpan & Mulai Project", "Save & Start Monitoring")}</span>
                 </button>
               </>
             )}

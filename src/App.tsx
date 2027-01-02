@@ -1611,36 +1611,58 @@ export default function App() {
         : "Member"
       : ROLE_LABELS[role];
 
-  const navItems: Array<{
-    id: AppView;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-    badgeTone?: "alert" | "neutral";
+  const navSections: Array<{
+    key: string;
+    title: string;
+    items: Array<{
+      id: AppView;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      badge?: number;
+      badgeTone?: "alert" | "neutral";
+    }>;
   }> = [
-    { id: "dashboard", label: t("Ringkasan Eksekutif", "Executive Summary"), icon: LayoutDashboard },
-    { id: "tracker", label: t("Rencana Kerja", "Action Plans"), icon: ListTodo },
     {
-      id: "members",
-      label: t("Member Proyek", "Project Members"),
-      icon: Users,
-      badge: teamMembers.length > 0 ? teamMembers.length : undefined,
-      badgeTone: "neutral",
+      key: "monitor",
+      title: t("Pantau & Kendalikan", "Monitor & Control"),
+      items: [
+        { id: "dashboard", label: t("Ringkasan Eksekutif", "Executive Summary"), icon: LayoutDashboard },
+        { id: "tracker", label: t("Rencana Kerja", "Action Plans"), icon: ListTodo },
+        {
+          id: "ai",
+          label: t("Analisis & Pengingat", "Analysis & Reminders"),
+          icon: BellRing,
+          badge: totalAlerts > 0 ? totalAlerts : undefined,
+          badgeTone: "alert",
+        },
+      ],
     },
     {
-      id: "ai",
-      label: t("Analisis & Pengingat", "Analysis & Reminders"),
-      icon: BellRing,
-      badge: totalAlerts > 0 ? totalAlerts : undefined,
-      badgeTone: "alert",
+      key: "setup",
+      title: t("Setup Proyek", "Project Setup"),
+      items: [
+        {
+          id: "members",
+          label: t("Member Proyek", "Project Members"),
+          icon: Users,
+          badge: teamMembers.length > 0 ? teamMembers.length : undefined,
+          badgeTone: "neutral",
+        },
+        ...(isAdminOrAbove
+          ? [{ id: "settings" as AppView, label: t("Konfigurasi Proyek", "Project Configuration"), icon: Sliders }]
+          : []),
+      ],
     },
-    ...(isAdminOrAbove
-      ? [{ id: "settings" as AppView, label: t("Konfigurasi Proyek", "Project Configuration"), icon: Sliders }]
-      : []),
-    ...(isSuperAdmin
-      ? [{ id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings }]
-      : []),
-    { id: "guide", label: t("Panduan Sistem", "System Guide"), icon: HelpCircle },
+    {
+      key: "system",
+      title: t("Sistem & Panduan", "System & Help"),
+      items: [
+        ...(isSuperAdmin
+          ? [{ id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings }]
+          : []),
+        { id: "guide", label: t("Panduan Sistem", "System Guide"), icon: HelpCircle },
+      ],
+    },
   ];
 
   const viewTitle =
@@ -1841,69 +1863,73 @@ export default function App() {
 
       {/* Navigation */}
       <nav
-        className="flex-1 px-3 py-4 space-y-1 overflow-y-auto"
-        aria-label="Navigasi Utama"
+        className="flex-1 px-3 py-4 space-y-5 overflow-y-auto"
+        aria-label={t("Navigasi Utama", "Main Navigation")}
       >
-        <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-          Navigasi Utama
-        </div>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeView === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveView(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                isActive
-                  ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15"
-                  : "text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900"
-              }`}
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? "text-blue-600" : "text-slate-400"
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.id === "system-settings" && (
-                <span
-                  title={
-                    dbSyncState === "error"
-                      ? "Status Sistem: Offline / Error"
-                      : aiConfigStatus?.configured && dbSyncState === "synced"
-                      ? "Status Sistem: AI & Neon DB Aktif"
-                      : "Status Sistem: Perlu Konfigurasi"
-                  }
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    dbSyncState === "error"
-                      ? "bg-red-500"
-                      : aiConfigStatus?.configured && dbSyncState === "synced"
-                      ? "bg-emerald-500"
-                      : "bg-amber-400"
-                  }`}
-                />
-              )}
-              {item.badge !== undefined && (
-                <span
-                  className={`font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
-                    item.badgeTone === "neutral"
-                      ? "bg-slate-100 text-slate-600"
-                      : "bg-red-100 text-red-700"
+        {navSections.map((section) => (
+          <div key={section.key} className="space-y-1">
+            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              {section.title}
+            </div>
+            {section.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveView(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    isActive
+                      ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15"
+                      : "text-slate-600 font-medium hover:bg-slate-100/80 hover:text-slate-900"
                   }`}
                 >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? "text-blue-600" : "text-slate-400"
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.id === "system-settings" && (
+                    <span
+                      title={
+                        dbSyncState === "error"
+                          ? "Status Sistem: Offline / Error"
+                          : aiConfigStatus?.configured && dbSyncState === "synced"
+                          ? "Status Sistem: AI & Neon DB Aktif"
+                          : "Status Sistem: Perlu Konfigurasi"
+                      }
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        dbSyncState === "error"
+                          ? "bg-red-500"
+                          : aiConfigStatus?.configured && dbSyncState === "synced"
+                          ? "bg-emerald-500"
+                          : "bg-amber-400"
+                      }`}
+                    />
+                  )}
+                  {item.badge !== undefined && (
+                    <span
+                      className={`font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+                        item.badgeTone === "neutral"
+                          ? "bg-slate-100 text-slate-600"
+                          : "bg-red-100 text-red-700"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Footer Utilities */}
@@ -2236,7 +2262,100 @@ export default function App() {
               </div>
             }
           >
-          {activeView === "dashboard" && (
+          {isPlaceholderProject &&
+            activeView !== "system-settings" &&
+            activeView !== "guide" && (
+              <section className="max-w-3xl mx-auto py-10 px-4">
+                <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-6 sm:p-8 text-center space-y-6">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto">
+                    <FolderPlus className="w-6 h-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {t("Belum Ada Proyek Aktif", "No Active Project Yet")}
+                    </h2>
+                    <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
+                      {isAdminOrAbove
+                        ? t(
+                            "Ikuti 4 langkah berurutan di bawah untuk menyiapkan proyek baru secara lengkap tanpa berpindah-pindah halaman.",
+                            "Follow the 4 sequential steps below to set up a new project cleanly without jumping across pages."
+                          )
+                        : t(
+                            "Belum ada proyek yang dibuat. Silakan hubungi Admin atau Super Admin untuk membuat proyek pertama.",
+                            "No project has been created yet. Please contact your Admin or Super Admin to create the first project."
+                          )}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-left">
+                    {[
+                      {
+                        step: "01",
+                        title: t("Pengaturan Project", "Project Setup"),
+                        desc: t("Identitas, jadwal & divisi", "Identity, timeline & divisions"),
+                      },
+                      {
+                        step: "02",
+                        title: t("Tujuan & KPI", "Goals & KPIs"),
+                        desc: t("Target bersama & bobot KPI", "Shared goal & KPI weights"),
+                      },
+                      {
+                        step: "03",
+                        title: t("Activity Plan", "Action Plans"),
+                        desc: t("Daftar tugas & Predecessor", "Tasks & Predecessors"),
+                      },
+                      {
+                        step: "04",
+                        title: t("Pantau & AI", "Monitor & AI"),
+                        desc: t("Progres, review & notifikasi", "Progress, review & alerts"),
+                      },
+                    ].map((s) => (
+                      <div
+                        key={s.step}
+                        className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-0.5"
+                      >
+                        <div className="text-[10px] font-mono font-bold text-blue-600">
+                          {s.step}
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900">
+                          {s.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{s.desc}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {isAdminOrAbove && (
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setNewProjectWizardOpen(true)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs cursor-pointer transition-colors"
+                      >
+                        <FolderPlus className="w-4 h-4" />
+                        <span>
+                          {wizardHasDraft
+                            ? t("Lanjutkan Draft Project", "Resume Project Draft")
+                            : t("Mulai Project Baru", "Start New Project")}
+                        </span>
+                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveView("system-settings")}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                          <span>{t("Pengaturan Sistem", "System Settings")}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+          {!isPlaceholderProject && activeView === "dashboard" && (
             <ExecutiveDashboard
               metrics={metrics}
               tasks={tasks}
@@ -2244,6 +2363,7 @@ export default function App() {
               activeScope={activeScope}
               simulatedDate={simulatedDate}
               projectConfig={projectConfig}
+              teamMembersCount={teamMembers.length}
               canManageSharedKpi={isAdminOrAbove}
               editableKpiDepartment={lockedDept}
               onUpdateSharedGoal={isAdminOrAbove ? handleUpdateSharedGoal : undefined}
@@ -2270,7 +2390,7 @@ export default function App() {
             />
           )}
 
-          {activeView === "tracker" &&
+          {!isPlaceholderProject && activeView === "tracker" &&
             (trackerMode === "table" ? (
               <ActionPlanTracker
                 tasks={tasks}
@@ -2310,14 +2430,17 @@ export default function App() {
                 activeScope={activeScope}
                 simulatedDate={simulatedDate}
                 projectConfig={projectConfig}
-                onOpenUpdateModal={(task) => setUpdatingTask(task)}
+                onOpenUpdateModal={(task) => {
+                  setUpdatingTaskInitialTab("progress");
+                  setUpdatingTask(task);
+                }}
                 onOpenAddModal={openAddTaskModal}
                 hasActiveProject={!isPlaceholderProject}
                 onSwitchToTable={() => setTrackerMode("table")}
               />
             ))}
 
-          {activeView === "members" && (
+          {!isPlaceholderProject && activeView === "members" && (
             <ProjectMembersView
               projectTitle={projectConfig.projectTitle}
               members={teamMembers}
@@ -2328,11 +2451,14 @@ export default function App() {
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onDeleteMember={handleDeleteMember}
-              onOpenUpdateModal={(task) => setUpdatingTask(task)}
+              onOpenUpdateModal={(task) => {
+                setUpdatingTaskInitialTab("progress");
+                setUpdatingTask(task);
+              }}
             />
           )}
 
-          {activeView === "ai" && (
+          {!isPlaceholderProject && activeView === "ai" && (
             <AiMonitoringPanel
               projectId={activeProjectId}
               tasks={tasks}
@@ -2350,7 +2476,7 @@ export default function App() {
             />
           )}
 
-          {activeView === "settings" && isAdminOrAbove && (
+          {!isPlaceholderProject && activeView === "settings" && isAdminOrAbove && (
             <ProjectSettings
               config={projectConfig}
               departmentsCount={departments.length}
