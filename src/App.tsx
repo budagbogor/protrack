@@ -2,9 +2,9 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import {
   Bell,
   BellRing,
-  Building2,
   CheckCircle2,
   Download,
+  FileBarChart2,
   FileSpreadsheet,
   FileText,
   FolderPlus,
@@ -31,6 +31,7 @@ const loadActionPlanTracker = () => import("./components/ActionPlanTracker");
 const loadTimelineGantt = () => import("./components/TimelineGantt");
 const loadProjectMembersView = () => import("./components/ProjectMembersView");
 const loadAiMonitoringPanel = () => import("./components/AiMonitoringPanel");
+const loadReportsView = () => import("./components/ReportsView");
 const loadProjectSettings = () => import("./components/ProjectSettings");
 const loadSystemSettingsView = () => import("./components/SystemSettingsView");
 const loadUserGuide = () => import("./components/UserGuide");
@@ -62,6 +63,9 @@ const DataManagementModal = lazy(() =>
 );
 const AiMonitoringPanel = lazy(() =>
   loadAiMonitoringPanel().then((m) => ({ default: m.AiMonitoringPanel }))
+);
+const ReportsView = lazy(() =>
+  loadReportsView().then((m) => ({ default: m.ReportsView }))
 );
 const AiProviderModal = lazy(() =>
   import("./components/AiProviderModal").then((m) => ({ default: m.AiProviderModal }))
@@ -118,6 +122,9 @@ function prefetchView(view: AppView): void {
       break;
     case "ai":
       void loadAiMonitoringPanel();
+      break;
+    case "reports":
+      void loadReportsView();
       break;
     case "settings":
       void loadProjectSettings();
@@ -1743,6 +1750,11 @@ export default function App() {
           badge: totalAlerts > 0 ? totalAlerts : undefined,
           badgeTone: "alert",
         },
+        {
+          id: "reports",
+          label: t("Laporan", "Reports"),
+          icon: FileBarChart2,
+        },
       ],
     },
     {
@@ -1784,6 +1796,8 @@ export default function App() {
       ? t("Member Proyek", "Project Members")
       : activeView === "ai"
       ? t("Analisis & Pengingat", "Analysis & Reminders")
+      : activeView === "reports"
+      ? t("Laporan & Ekspor", "Reports & Exports")
       : activeView === "settings"
       ? t("Konfigurasi Proyek", "Project Configuration")
       : activeView === "system-settings"
@@ -2041,57 +2055,6 @@ export default function App() {
           </div>
         ))}
       </nav>
-
-      {/* Footer Utilities */}
-      <div className="px-3 py-4 border-t border-slate-200/80 space-y-1.5 bg-slate-50/40">
-        <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-          Utilitas
-        </div>
-        {isAdminOrAbove && (
-          <button
-            type="button"
-            onClick={() => {
-              setDeptModalOpen(true);
-              setMobileMenuOpen(false);
-            }}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>Kelola Divisi</span>
-            </span>
-            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-              {departments.length}
-            </span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => requestExport("pdf")}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-          <span>Laporan PDF</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => requestExport("excel")}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          <span>Ekspor Excel</span>
-        </button>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          onChange={(e) => void handleImportExcel(e)}
-          className="hidden"
-        />
-      </div>
     </div>
   );
 
@@ -2594,6 +2557,17 @@ export default function App() {
             />
           )}
 
+          {!isPlaceholderProject && activeView === "reports" && (
+            <ReportsView
+              config={projectConfig}
+              departments={departments}
+              tasks={tasks}
+              simulatedDate={simulatedDate}
+              onExportPdf={() => requestExport("pdf")}
+              onExportExcel={() => requestExport("excel")}
+            />
+          )}
+
           {!isPlaceholderProject && activeView === "settings" && isAdminOrAbove && (
             <ProjectSettings
               config={projectConfig}
@@ -2801,6 +2775,14 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={(e) => void handleImportExcel(e)}
+        className="hidden"
+      />
 
       {pendingExportType !== null && (
         <div

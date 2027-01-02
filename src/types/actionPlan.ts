@@ -343,6 +343,7 @@ export type AppView =
   | "tracker"
   | "members"
   | "ai"
+  | "reports"
   | "settings"
   | "system-settings"
   | "guide";

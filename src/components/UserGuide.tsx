@@ -119,7 +119,7 @@ const FAQS = [
   },
   {
     q: "Bagaimana jika salah menghapus tugas atau ingin cadangan offline?",
-    a: "Segera setelah menghapus tugas, klik tombol 'Urungkan' di notifikasi pojok kanan bawah untuk memulihkannya. Untuk cadangan offline, gunakan 'Laporan PDF' atau 'Ekspor Excel (.xlsx)' di sidebar bawah maupun tab 'Cadangan & Reset Data' di menu Pengaturan.",
+    a: "Segera setelah menghapus tugas, klik tombol 'Urungkan' di notifikasi pojok kanan bawah untuk memulihkannya. Untuk cadangan offline, gunakan menu 'Laporan' untuk mengunduh Laporan PDF atau Ekspor Excel (.xlsx) maupun tab 'Cadangan & Reset Data' di menu Pengaturan.",
   },
 ];
 
