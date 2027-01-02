@@ -14,10 +14,10 @@ interface LanguageContextValue {
 }
 
 const DEFAULT_VALUE: LanguageContextValue = {
-  lang: "id",
+  lang: "en",
   setLang: () => {},
   toggleLang: () => {},
-  t: (idText) => idText,
+  t: (_idText, enText) => enText,
 };
 
 const LanguageContext = createContext<LanguageContextValue>(DEFAULT_VALUE);
@@ -25,9 +25,9 @@ const LanguageContext = createContext<LanguageContextValue>(DEFAULT_VALUE);
 function readInitialLanguage(): AppLanguage {
   try {
     const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return saved === "en" ? "en" : "id";
+    return saved === "id" ? "id" : "en";
   } catch {
-    return "id";
+    return "en";
   }
 }
 
@@ -52,7 +52,7 @@ function isSkippedElement(el: Element | null): boolean {
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<AppLanguage>(() =>
-    typeof window !== "undefined" ? readInitialLanguage() : "id"
+    typeof window !== "undefined" ? readInitialLanguage() : "en"
   );
 
   const setLang = useCallback((next: AppLanguage) => {
@@ -242,19 +242,6 @@ export function LanguageSwitch({ compact = false, className = "" }: LanguageSwit
       )}
       <button
         type="button"
-        onClick={() => setLang("id")}
-        aria-pressed={lang === "id"}
-        title="Bahasa Indonesia"
-        className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-          lang === "id"
-            ? "bg-blue-600 text-white shadow-xs"
-            : "text-slate-600 hover:text-slate-900"
-        }`}
-      >
-        ID
-      </button>
-      <button
-        type="button"
         onClick={() => setLang("en")}
         aria-pressed={lang === "en"}
         title="English"
@@ -265,6 +252,19 @@ export function LanguageSwitch({ compact = false, className = "" }: LanguageSwit
         }`}
       >
         EN
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang("id")}
+        aria-pressed={lang === "id"}
+        title="Bahasa Indonesia"
+        className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+          lang === "id"
+            ? "bg-blue-600 text-white shadow-xs"
+            : "text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        ID
       </button>
     </div>
   );
