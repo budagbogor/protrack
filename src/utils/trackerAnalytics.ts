@@ -716,7 +716,7 @@ export function computeDiagnostics(
     const daysUntilDeadline = diffDays(simulatedDate, task.deadline);
     const expected = getExpectedProgress(task, simulatedDate);
 
-    if (simulatedDate >= task.startDate && task.progress === 0) {
+    if (simulatedDate > task.startDate && task.progress === 0) {
       missedStart.push(task);
     }
 
@@ -740,6 +740,26 @@ export function computeDiagnostics(
   return { missedStart, behindSchedule, dueSoonOrOverdue, shouldBeDone };
 }
 
+export function getEffectiveTaskStatus(
+  task: ActionTask,
+  simulatedDate: string,
+  config: ProjectConfig = DEFAULT_PROJECT_CONFIG
+): TaskStatus {
+  if (task.status === "Completed" || task.progress >= 100) return "Completed";
+  if (task.status === "Overdue" || (simulatedDate > task.deadline && task.progress < 100)) {
+    return "Overdue";
+  }
+  if (
+    task.status === "At Risk" ||
+    (simulatedDate > task.startDate && task.progress === 0) ||
+    getExpectedProgress(task, simulatedDate) - task.progress >= config.behindTolerancePct
+  ) {
+    return "At Risk";
+  }
+  if (task.status === "In Progress" || task.progress > 0) return "In Progress";
+  return "Not Started";
+}
+
 export function getEffectiveTaskFlag(
   task: ActionTask,
   simulatedDate: string,
@@ -758,11 +778,18 @@ export function getEffectiveTaskFlag(
     };
   }
 
-  if (simulatedDate >= task.startDate && task.progress === 0) {
+  if (simulatedDate > task.startDate && task.progress === 0) {
     const missedDays = diffDays(task.startDate, simulatedDate);
     return {
-      label: missedDays > 0 ? `Telat Mulai ${missedDays}h` : "Mulai Hari Ini",
+      label: `Telat Mulai ${missedDays}h`,
       tone: "red",
+    };
+  }
+
+  if (simulatedDate === task.startDate && task.progress === 0) {
+    return {
+      label: "Mulai Hari Ini",
+      tone: "blue",
     };
   }
 
@@ -957,16 +984,11 @@ export function computeDashboardMetrics(
   let notStartedCount = 0;
 
   for (const t of scopedTasks) {
-    if (t.status === "Completed" || t.progress === 100) completedCount++;
-    else if (t.status === "Overdue" || (simulatedDate > t.deadline && t.progress < 100))
-      overdueCount++;
-    else if (
-      t.status === "At Risk" ||
-      (simulatedDate >= t.startDate && t.progress === 0) ||
-      getExpectedProgress(t, simulatedDate) - t.progress >= config.behindTolerancePct
-    )
-      atRiskCount++;
-    else if (t.status === "In Progress") inProgressCount++;
+    const effectiveStatus = getEffectiveTaskStatus(t, simulatedDate, config);
+    if (effectiveStatus === "Completed") completedCount++;
+    else if (effectiveStatus === "Overdue") overdueCount++;
+    else if (effectiveStatus === "At Risk") atRiskCount++;
+    else if (effectiveStatus === "In Progress") inProgressCount++;
     else notStartedCount++;
   }
 
@@ -982,16 +1004,12 @@ export function computeDashboardMetrics(
       getExpectedProgress(t, simulatedDate)
     );
     const completed = deptTasks.filter(
-      (t) => t.status === "Completed" || t.progress === 100
+      (t) => getEffectiveTaskStatus(t, simulatedDate, config) === "Completed"
     ).length;
-    const atRiskOrOverdue = deptTasks.filter(
-      (t) =>
-        t.progress < 100 &&
-        (t.status === "At Risk" ||
-          t.status === "Overdue" ||
-          simulatedDate > t.deadline ||
-          (simulatedDate >= t.startDate && t.progress === 0))
-    ).length;
+    const atRiskOrOverdue = deptTasks.filter((t) => {
+      const eff = getEffectiveTaskStatus(t, simulatedDate, config);
+      return eff === "At Risk" || eff === "Overdue";
+    }).length;
 
     return {
       department: dept,
@@ -1012,16 +1030,12 @@ export function computeDashboardMetrics(
       getExpectedProgress(t, simulatedDate)
     );
     const completed = phaseTasks.filter(
-      (t) => t.status === "Completed" || t.progress === 100
+      (t) => getEffectiveTaskStatus(t, simulatedDate, config) === "Completed"
     ).length;
-    const atRiskOrOverdue = phaseTasks.filter(
-      (t) =>
-        t.progress < 100 &&
-        (t.status === "At Risk" ||
-          t.status === "Overdue" ||
-          simulatedDate > t.deadline ||
-          (simulatedDate >= t.startDate && t.progress === 0))
-    ).length;
+    const atRiskOrOverdue = phaseTasks.filter((t) => {
+      const eff = getEffectiveTaskStatus(t, simulatedDate, config);
+      return eff === "At Risk" || eff === "Overdue";
+    }).length;
 
     return {
       phase,
@@ -1048,15 +1062,9 @@ export function computeDashboardMetrics(
   );
 
   const readinessTrend = checkpoints.map((cp) => {
-    const target =
-      totalTasks === 0
-        ? 0
-        : Math.round(
-            scopedTasks.reduce(
-              (s, t) => s + getExpectedProgress(t, cp.date),
-              0
-            ) / totalTasks
-          );
+    const target = weightedAverage(scopedTasks, (t) =>
+      getExpectedProgress(t, cp.date)
+    );
 
     let actual: number | null = null;
     if (cp.date <= simulatedDate) {

@@ -17,6 +17,8 @@ import {
   generateDeptPrefix,
   generateProjectCode,
   generateUniqueTaskId,
+  getEffectiveTaskFlag,
+  getEffectiveTaskStatus,
   getExpectedProgress,
   isValidIsoDate,
   normalizeTask,
@@ -358,5 +360,52 @@ describe("trackerAnalytics diagnostics, metrics & CSV security", () => {
     // Department: (50 * 30 + 100 * 70) / 100 = 85
     assert.equal(overview.departmentTotalWeight, 100);
     assert.equal(overview.departmentAvgPct, 85);
+  });
+
+  it("keeps start-today tasks as Not Started and marks them At Risk only after start date passes", () => {
+    const startTodayTask = makeTask({
+      id: "MAR-01",
+      department: "Marketing",
+      startDate: "2027-01-02",
+      deadline: "2027-01-16",
+      progress: 0,
+      status: "Not Started",
+    });
+
+    // On start date: NOT At Risk yet, informational blue flag
+    assert.equal(getEffectiveTaskStatus(startTodayTask, "2027-01-02"), "Not Started");
+    assert.deepEqual(getEffectiveTaskFlag(startTodayTask, "2027-01-02"), {
+      label: "Mulai Hari Ini",
+      tone: "blue",
+    });
+    const diagToday = computeDiagnostics([startTodayTask], "2027-01-02", DEFAULT_PROJECT_CONFIG);
+    assert.equal(diagToday.missedStart.length, 0);
+    const metricsToday = computeDashboardMetrics(
+      [startTodayTask],
+      ["Marketing"],
+      "ALL",
+      "2027-01-02",
+      DEFAULT_PROJECT_CONFIG
+    );
+    assert.equal(metricsToday.atRiskCount, 0);
+    assert.equal(metricsToday.notStartedCount, 1);
+
+    // Next day with 0% progress: now missed start -> At Risk, red flag
+    assert.equal(getEffectiveTaskStatus(startTodayTask, "2027-01-03"), "At Risk");
+    assert.deepEqual(getEffectiveTaskFlag(startTodayTask, "2027-01-03"), {
+      label: "Telat Mulai 1h",
+      tone: "red",
+    });
+    const diagNextDay = computeDiagnostics([startTodayTask], "2027-01-03", DEFAULT_PROJECT_CONFIG);
+    assert.equal(diagNextDay.missedStart.length, 1);
+    const metricsNextDay = computeDashboardMetrics(
+      [startTodayTask],
+      ["Marketing"],
+      "ALL",
+      "2027-01-03",
+      DEFAULT_PROJECT_CONFIG
+    );
+    assert.equal(metricsNextDay.atRiskCount, 1);
+    assert.equal(metricsNextDay.notStartedCount, 0);
   });
 });

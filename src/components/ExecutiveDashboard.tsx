@@ -45,6 +45,7 @@ import {
   formatDateIndo,
   getBaselineVarianceDays,
   getEffectiveTaskFlag,
+  getEffectiveTaskStatus,
 } from "../utils/trackerAnalytics";
 import { PriorityText, StatusIndicator } from "./StatusBadge";
 
@@ -166,7 +167,8 @@ export function ExecutiveDashboard({
         setDrilldown({
           title: "Rencana Kerja Selesai",
           subtitle: `${metrics.completedCount} aktivitas telah mencapai 100%`,
-          predicate: (t) => t.status === "Completed",
+          predicate: (t) =>
+            getEffectiveTaskStatus(t, simulatedDate, projectConfig) === "Completed",
         }),
     },
     {
@@ -180,7 +182,10 @@ export function ExecutiveDashboard({
         setDrilldown({
           title: "Sedang Berjalan & Belum Mulai",
           subtitle: `${metrics.inProgressCount} berjalan · ${metrics.notStartedCount} belum mulai`,
-          predicate: (t) => t.status === "In Progress" || t.status === "Not Started",
+          predicate: (t) => {
+            const eff = getEffectiveTaskStatus(t, simulatedDate, projectConfig);
+            return eff === "In Progress" || eff === "Not Started";
+          },
         }),
     },
     {
@@ -194,7 +199,10 @@ export function ExecutiveDashboard({
         setDrilldown({
           title: "Aktivitas Berisiko & Terlambat",
           subtitle: `${metrics.atRiskCount} berisiko · ${metrics.overdueCount} terlambat`,
-          predicate: (t) => t.status === "At Risk" || t.status === "Overdue",
+          predicate: (t) => {
+            const eff = getEffectiveTaskStatus(t, simulatedDate, projectConfig);
+            return eff === "At Risk" || eff === "Overdue";
+          },
         }),
     },
   ];
@@ -686,7 +694,9 @@ export function ExecutiveDashboard({
                             setDrilldown({
                               title: `Status: ${entry.name}`,
                               subtitle: `${entry.value} aktivitas dengan status ${entry.name}`,
-                              predicate: (t) => t.status === entry.status,
+                              predicate: (t) =>
+                                getEffectiveTaskStatus(t, simulatedDate, projectConfig) ===
+                                entry.status,
                             })
                           }
                         />
@@ -721,7 +731,9 @@ export function ExecutiveDashboard({
                   setDrilldown({
                     title: `Status: ${item.name}`,
                     subtitle: `${item.value} aktivitas dengan status ${item.name}`,
-                    predicate: (t) => t.status === item.status,
+                    predicate: (t) =>
+                      getEffectiveTaskStatus(t, simulatedDate, projectConfig) ===
+                      item.status,
                   })
                 }
                 className="flex items-center justify-between text-xs px-2 py-1 rounded hover:bg-slate-100 transition-colors cursor-pointer"
