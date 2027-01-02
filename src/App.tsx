@@ -4,6 +4,7 @@ import {
   BellRing,
   Building2,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   FileText,
   FolderPlus,
@@ -308,6 +309,8 @@ export default function App() {
   const [newProjectWizardOpen, setNewProjectWizardOpen] = useState(false);
   const [wizardHasDraft, setWizardHasDraft] = useState<boolean>(() => hasWizardDraft());
   const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState<string | null>(null);
+  const [pendingExportType, setPendingExportType] = useState<"pdf" | "excel" | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const [neonModalOpen, setNeonModalOpen] = useState(false);
   const [neonUser, setNeonUser] = useState<NeonSessionUser | null>(null);
   const [neonSyncing, setNeonSyncing] = useState(false);
@@ -576,7 +579,9 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (aiProviderModalOpen) setAiProviderModalOpen(false);
+        if (pendingExportType) {
+          if (!exportBusy) setPendingExportType(null);
+        } else if (aiProviderModalOpen) setAiProviderModalOpen(false);
         else if (notifDrawerOpen) setNotifDrawerOpen(false);
         else if (neonModalOpen) setNeonModalOpen(false);
         else if (newProjectWizardOpen) return;
@@ -592,6 +597,8 @@ export default function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    pendingExportType,
+    exportBusy,
     aiProviderModalOpen,
     notifDrawerOpen,
     neonModalOpen,
@@ -1622,6 +1629,37 @@ export default function App() {
     }
   };
 
+  const requestExport = (type: "pdf" | "excel") => {
+    if (isPlaceholderProject) {
+      showToast(
+        t(
+          "Buat proyek terlebih dahulu sebelum mengunduh laporan.",
+          "Create a project first before downloading a report."
+        ),
+        "error"
+      );
+      return;
+    }
+    setMobileMenuOpen(false);
+    setPendingExportType(type);
+  };
+
+  const handleConfirmExport = async () => {
+    if (!pendingExportType || exportBusy) return;
+    const target = pendingExportType;
+    setExportBusy(true);
+    try {
+      if (target === "pdf") {
+        await handleExportPdf();
+      } else {
+        await handleExportExcel();
+      }
+      setPendingExportType(null);
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -2030,7 +2068,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => void handleExportPdf()}
+          onClick={() => requestExport("pdf")}
           className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
         >
           <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
@@ -2039,7 +2077,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => void handleExportExcel()}
+          onClick={() => requestExport("excel")}
           className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
         >
           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -2580,8 +2618,8 @@ export default function App() {
               onOpenAiProviderModal={() => setAiProviderModalOpen(true)}
               onOpenNeonModal={() => setNeonModalOpen(true)}
               onSyncNeonNow={() => void handleSyncToNeon()}
-              onExportPdf={() => void handleExportPdf()}
-              onExportExcel={() => void handleExportExcel()}
+              onExportPdf={() => requestExport("pdf")}
+              onExportExcel={() => requestExport("excel")}
               onImportExcelClick={() => fileInputRef.current?.click()}
               onClearAllTasks={() => handleClearAllTasks(true)}
             />
@@ -2706,7 +2744,10 @@ export default function App() {
             isOpen={dataModalOpen}
             totalTasks={tasks.length}
             onClose={() => setDataModalOpen(false)}
-            onExportExcel={() => void handleExportExcel()}
+            onExportExcel={() => {
+              setDataModalOpen(false);
+              requestExport("excel");
+            }}
             onImportClick={() => fileInputRef.current?.click()}
             onClearAll={handleClearAllTasks}
           />
@@ -2759,6 +2800,109 @@ export default function App() {
             onDelete={handleDeleteNotif}
           />
         </Suspense>
+      )}
+
+      {pendingExportType !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="export-confirm-title"
+          onClick={() => {
+            if (!exportBusy) setPendingExportType(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {pendingExportType === "pdf" ? (
+                  <FileText className="w-4 h-4 text-rose-600 shrink-0" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+                )}
+                <h2
+                  id="export-confirm-title"
+                  className="text-sm font-bold text-slate-900 truncate"
+                >
+                  {pendingExportType === "pdf"
+                    ? t("Konfirmasi Unduh Laporan PDF", "Confirm PDF Report Download")
+                    : t("Konfirmasi Unduh File Excel", "Confirm Excel File Download")}
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={exportBusy}
+                onClick={() => setPendingExportType(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer disabled:opacity-50"
+                aria-label={t("Tutup dialog konfirmasi", "Close confirmation dialog")}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {pendingExportType === "pdf"
+                  ? t(
+                      "Apakah Anda yakin ingin membuat dan mengunduh Laporan Eksekutif PDF untuk proyek ini?",
+                      "Are you sure you want to generate and download the PDF Executive Report for this project?"
+                    )
+                  : t(
+                      "Apakah Anda yakin ingin mengekspor dan mengunduh file Excel (.xlsx) rencana kerja untuk proyek ini?",
+                      "Are you sure you want to export and download the action plan Excel (.xlsx) file for this project?"
+                    )}
+              </p>
+              <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-3 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">{t("Proyek", "Project")}</span>
+                  <span className="font-semibold text-slate-900 text-right truncate">
+                    {projectConfig.projectTitle}
+                    {projectConfig.projectCode ? ` (${projectConfig.projectCode})` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">{t("Format File", "File Format")}</span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    {pendingExportType === "pdf" ? "PDF (.pdf)" : "Excel (.xlsx)"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">{t("Jumlah Rencana Kerja", "Action Plans")}</span>
+                  <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                    {tasks.length}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={exportBusy}
+                  onClick={() => setPendingExportType(null)}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {t("Batal", "Cancel")}
+                </button>
+                <button
+                  type="button"
+                  disabled={exportBusy}
+                  onClick={() => void handleConfirmExport()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {exportBusy
+                      ? t("Menyiapkan file...", "Preparing file...")
+                      : pendingExportType === "pdf"
+                      ? t("Ya, Unduh PDF", "Yes, Download PDF")
+                      : t("Ya, Unduh Excel", "Yes, Download Excel")}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {changePwdOpen && (
