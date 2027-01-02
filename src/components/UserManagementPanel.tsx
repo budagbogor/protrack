@@ -249,7 +249,7 @@ export function UserManagementPanel({
             <h3 className="text-sm font-bold text-slate-900">{title}</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {isSuperAdmin
-                ? "Super Admin dapat membuat & mengatur akun Super Admin, Admin, Kepala Divisi, maupun Member."
+                ? "Anda dapat membuat & mengatur akun Admin, Kepala Divisi, maupun Member proyek."
                 : "Admin dapat membuat & mengatur akun Kepala Divisi dan Member proyek."}
             </p>
           </div>
@@ -372,7 +372,6 @@ export function UserManagementPanel({
                   onChange={(e) => setRole(e.target.value as AppUserRole)}
                   className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  {isSuperAdmin && <option value="super_admin">Super Admin (Akses Penuh)</option>}
                   {isSuperAdmin && <option value="admin">Admin (Project Leader)</option>}
                   <option value="dept_lead">Kepala Divisi (Kelola Divisi)</option>
                   <option value="member">Member / User (Update Tugas)</option>
@@ -522,7 +521,6 @@ export function UserManagementPanel({
                             aria-label={`Ubah peran ${u.name}`}
                             className="h-7 px-2 text-[11px] bg-white border border-slate-300 rounded-md"
                           >
-                            {isSuperAdmin && <option value="super_admin">Super Admin</option>}
                             {isSuperAdmin && <option value="admin">Admin</option>}
                             <option value="dept_lead">Kepala Divisi</option>
                             <option value="member">Member</option>

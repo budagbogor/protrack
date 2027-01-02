@@ -35,15 +35,15 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
     if (needsBootstrap) {
       if (!name.trim()) {
         setErrorMsg(
-          t("Nama lengkap Super Admin wajib diisi.", "Super Admin full name is required.")
+          t("Nama lengkap wajib diisi.", "Full name is required.")
         );
         return;
       }
       if (password.length < 8) {
         setErrorMsg(
           t(
-            "Password Super Admin minimal 8 karakter.",
-            "Super Admin password must be at least 8 characters."
+            "Password minimal 8 karakter.",
+            "Password must be at least 8 characters."
           )
         );
         return;
@@ -112,12 +112,12 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
     {
       icon: Users,
       title: t(
-        "Tata Kelola Akses 4 Peran",
-        "Role-Based Access Governance (4 Roles)"
+        "Tata Kelola Akses Berbasis Peran",
+        "Role-Based Access Governance"
       ),
       desc: t(
-        "Pemisahan wewenang terstruktur antara Super Admin, Admin, Kepala Divisi, dan Member proyek.",
-        "Clear separation of duties across Super Admin, Admin, Department Lead, and project Member accounts."
+        "Pemisahan wewenang terstruktur antara Admin, Kepala Divisi, dan Member proyek.",
+        "Clear separation of duties across Admin, Department Lead, and project Member accounts."
       ),
     },
   ];
@@ -203,8 +203,8 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
                 <div className="text-[11px] text-slate-500 truncate">
                   {needsBootstrap
                     ? t(
-                        "Inisialisasi Akun Super Admin",
-                        "Initial Super Admin Setup"
+                        "Inisialisasi Akun Administrator",
+                        "Initial Administrator Setup"
                       )
                     : t(
                         "Sistem Manajemen & Pemantauan Proyek",
@@ -220,8 +220,8 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
             {needsBootstrap ? (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
                 {t(
-                  "Belum ada akun terdaftar. Buat akun Super Admin pertama untuk mengelola akses pengguna dan konfigurasi proyek.",
-                  "No accounts exist yet. Create the first Super Admin account to manage user access and project settings."
+                  "Belum ada akun terdaftar. Buat akun administrator pertama untuk mengelola akses pengguna dan konfigurasi proyek.",
+                  "No accounts exist yet. Create the first administrator account to manage user access and project settings."
                 )}
               </div>
             ) : (
@@ -259,7 +259,7 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder={t("Nama lengkap Super Admin", "Super Admin full name")}
+                  placeholder={t("Nama lengkap", "Full name")}
                   className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
                 />
               </div>
@@ -347,7 +347,7 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
                 {needsBootstrap
-                  ? t("Buat Super Admin & Masuk", "Create Super Admin & Sign In")
+                  ? t("Buat Akun & Masuk", "Create Account & Sign In")
                   : t("Masuk", "Sign In")}
               </span>
             </button>
