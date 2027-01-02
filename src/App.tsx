@@ -105,6 +105,28 @@ import {
 } from "./utils/trackerAnalytics";
 import { hasWizardDraft } from "./utils/wizardDraft";
 
+const LAST_ACTIVE_PROJECT_KEY = "launchtrack_active_project_id_v1";
+
+function readSavedActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(LAST_ACTIVE_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedActiveProjectId(projectId: string | null): void {
+  try {
+    if (!projectId || projectId === "prj-placeholder") {
+      localStorage.removeItem(LAST_ACTIVE_PROJECT_KEY);
+    } else {
+      localStorage.setItem(LAST_ACTIVE_PROJECT_KEY, projectId);
+    }
+  } catch {
+    // Ignore storage errors (e.g., restricted browsing mode)
+  }
+}
+
 function isWorkspacePlaceholder(p: ProjectWorkspace): boolean {
   return (
     p.id === "prj-placeholder" &&
@@ -154,6 +176,9 @@ export default function App() {
   const syncAbortRef = useRef<AbortController | null>(null);
   const syncSeqRef = useRef(0);
   const lastLocalSaveAtRef = useRef(0);
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  const pendingAutoSaveRef = useRef(false);
 
   const updateActiveProject = (
     updater: (project: ProjectWorkspace) => ProjectWorkspace
@@ -401,8 +426,13 @@ export default function App() {
     };
   }, [neonUser]);
 
-  const handleSyncToNeon = async (silent = false) => {
-    const persistable = projects.filter((p) => !isWorkspacePlaceholder(p));
+  const handleSyncToNeon = async (
+    silent = false,
+    overrideProjects?: ProjectWorkspace[]
+  ) => {
+    const sourceProjects = overrideProjects ?? projectsRef.current;
+    const persistable = sourceProjects.filter((p) => !isWorkspacePlaceholder(p));
+    pendingAutoSaveRef.current = false;
     syncAbortRef.current?.abort();
     const controller = new AbortController();
     syncAbortRef.current = controller;
@@ -421,6 +451,7 @@ export default function App() {
       const res = await fetch("/api/neon/projects/sync", {
         method: "POST",
         headers,
+        credentials: "same-origin",
         signal: controller.signal,
         body: JSON.stringify({ projects: persistable, replaceAll: true }),
       });
@@ -543,16 +574,24 @@ export default function App() {
 
         skipNextAutoSaveRef.current = true;
         if (loaded.length > 0) {
-          setStore({ projects: loaded, activeProjectId: loaded[0].id });
+          const savedActiveId = readSavedActiveProjectId();
+          const chosenId =
+            savedActiveId && loaded.some((p) => p.id === savedActiveId)
+              ? savedActiveId
+              : loaded[0].id;
+          writeSavedActiveProjectId(chosenId);
+          setStore({ projects: loaded, activeProjectId: chosenId });
         } else {
           const fresh = makeEmptyWorkspace();
+          writeSavedActiveProjectId(null);
           setStore({ projects: [fresh], activeProjectId: fresh.id });
         }
         setDbLoaded(true);
         setDbSyncState("synced");
       } catch {
         if (!cancelled) {
-          setDbLoaded(true);
+          // Do NOT enable auto-save when initial DB load failed, so we never overwrite Neon DB
+          setDbLoaded(false);
           setDbSyncState("error");
         }
       }
@@ -560,7 +599,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [neonUser, authRefreshKey]);
+  }, [currentUser?.id, neonUser, authRefreshKey]);
 
   // Auto-persist dynamic changes to Neon Postgres (neondb)
   useEffect(() => {
@@ -579,11 +618,35 @@ export default function App() {
       !projects[0].config.projectLead;
     if (isFreshEmpty) return;
 
+    pendingAutoSaveRef.current = true;
     const timer = setTimeout(() => {
-      void handleSyncToNeon(true);
-    }, 600);
+      void handleSyncToNeon(true, projects);
+    }, 350);
     return () => clearTimeout(timer);
   }, [projects, dbLoaded]);
+
+  // Flush any pending auto-save immediately if the page is refreshed or closed
+  useEffect(() => {
+    if (!dbLoaded) return;
+    const flushOnPageHide = () => {
+      if (!pendingAutoSaveRef.current) return;
+      const persistable = projectsRef.current.filter((p) => !isWorkspacePlaceholder(p));
+      pendingAutoSaveRef.current = false;
+      try {
+        void fetch("/api/neon/projects/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          keepalive: true,
+          body: JSON.stringify({ projects: persistable, replaceAll: true }),
+        });
+      } catch {
+        // Ignore network abort during page unload
+      }
+    };
+    window.addEventListener("pagehide", flushOnPageHide);
+    return () => window.removeEventListener("pagehide", flushOnPageHide);
+  }, [dbLoaded]);
 
   const showToast = (
     message: string,
@@ -661,16 +724,23 @@ export default function App() {
     workspace: ProjectWorkspace,
     targetView: "dashboard" | "tracker"
   ) => {
-    setStore((prev) => ({
-      projects: [workspace, ...prev.projects.filter((p) => !isWorkspacePlaceholder(p))],
+    const nextProjects = [
+      workspace,
+      ...projectsRef.current.filter((p) => !isWorkspacePlaceholder(p)),
+    ];
+    skipNextAutoSaveRef.current = true;
+    writeSavedActiveProjectId(workspace.id);
+    setStore({
+      projects: nextProjects,
       activeProjectId: workspace.id,
-    }));
+    });
     setActiveScope("ALL");
     setPhaseFilter("ALL");
     setTrackerMode("table");
     setActiveView(targetView);
     setNewProjectWizardOpen(false);
     setMobileMenuOpen(false);
+    void handleSyncToNeon(true, nextProjects);
     showToast(
       `Project baru "${workspace.config.projectTitle}" berhasil disimpan & siap dipantau.`
     );
@@ -680,6 +750,7 @@ export default function App() {
     if (projectId === activeProjectId) return;
     const target = projects.find((p) => p.id === projectId);
     if (!target) return;
+    writeSavedActiveProjectId(projectId);
     setStore((prev) => ({ ...prev, activeProjectId: projectId }));
     setActiveScope("ALL");
     setPhaseFilter("ALL");
@@ -1880,6 +1951,11 @@ export default function App() {
     } catch {
       // Ignore network error
     }
+    pendingAutoSaveRef.current = false;
+    skipNextAutoSaveRef.current = true;
+    setDbLoaded(false);
+    const fresh = makeEmptyWorkspace();
+    setStore({ projects: [fresh], activeProjectId: fresh.id });
     setCurrentUser(null);
     setActiveView("dashboard");
   };
