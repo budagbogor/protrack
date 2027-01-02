@@ -65,7 +65,7 @@ function normalizeTemplateChoice(value: unknown): WizardTemplateChoice {
   if (value === "blank" || value === "pmbok-basic" || value === "product-launch") {
     return value;
   }
-  return "pmbok-basic";
+  return "blank";
 }
 
 export function clearWizardDraft(

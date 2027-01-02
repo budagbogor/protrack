@@ -297,7 +297,7 @@ export function NewProjectWizard({
   }));
   const [departments, setDepartments] = useState<string[]>([...DEFAULT_DEPARTMENTS]);
   const [newDeptName, setNewDeptName] = useState("");
-  const [templateChoice, setTemplateChoice] = useState<WizardTemplateChoice>("pmbok-basic");
+  const [templateChoice, setTemplateChoice] = useState<WizardTemplateChoice>("blank");
 
   // Step 2: Optional Goals & KPI drafts (stored directly in config.sharedGoal & config.kpis)
   const [kpiTitle, setKpiTitle] = useState("");
@@ -363,7 +363,7 @@ export function NewProjectWizard({
     });
     setDepartments([...DEFAULT_DEPARTMENTS]);
     setNewDeptName("");
-    setTemplateChoice("pmbok-basic");
+    setTemplateChoice("blank");
     setKpiTitle("");
     setKpiScope("SHARED");
     setKpiWeight("");
@@ -1511,6 +1511,11 @@ export function NewProjectWizard({
                   <div className="space-y-2">
                     {[
                       {
+                        id: "blank" as const,
+                        title: "Mulai dari Kosong (0 Aktivitas)",
+                        desc: "Input manual semua activity plan dari awal.",
+                      },
+                      {
                         id: "pmbok-basic" as const,
                         title: "Template 5 Fase (5 Aktivitas)",
                         desc: "Struktur dasar lengkap dari Inisiasi hingga Penutupan.",
@@ -1519,11 +1524,6 @@ export function NewProjectWizard({
                         id: "product-launch" as const,
                         title: "Template Peluncuran / Go-Live (8 Aktivitas)",
                         desc: "Rencana lintas departemen siap sesuaikan tanggal & PIC.",
-                      },
-                      {
-                        id: "blank" as const,
-                        title: "Mulai dari Kosong (0 Aktivitas)",
-                        desc: "Input manual semua activity plan dari awal.",
                       },
                     ].map((opt) => {
                       const active = templateChoice === opt.id;
