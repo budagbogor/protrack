@@ -117,7 +117,10 @@ export function SystemSettingsView({
   onImportExcelClick,
   onClearAllTasks,
 }: SystemSettingsViewProps) {
-  const [tab, setTab] = useState<SettingsTab>("ai");
+  const isSuperAdmin = currentUser.role === "super_admin";
+  const [tab, setTab] = useState<SettingsTab>(isSuperAdmin ? "ai" : "users");
+  // Non-Super Admin (Admin) users are limited to the user management tab.
+  const activeTab: SettingsTab = isSuperAdmin ? tab : "users";
 
   // Messaging Vault state (Resend + Fonnte + Autopilot)
   const [emailStatus, setEmailStatus] = useState<EmailVaultStatus | null>(null);
@@ -203,8 +206,8 @@ export function SystemSettingsView({
   };
 
   useEffect(() => {
-    void loadMessagingStatus();
-  }, []);
+    if (isSuperAdmin) void loadMessagingStatus();
+  }, [isSuperAdmin]);
 
   const handleSaveEmailConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -475,6 +478,8 @@ export function SystemSettingsView({
     },
   ];
 
+  const visibleTabs = isSuperAdmin ? tabs : tabs.filter((item) => item.id === "users");
+
   return (
     <div className="w-full space-y-6">
       {/* Header Summary */}
@@ -485,29 +490,39 @@ export function SystemSettingsView({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900">
-              Pusat Pengaturan Sistem &amp; Kredensial
+              {isSuperAdmin ? "Pusat Pengaturan Sistem & Kredensial" : "Pengaturan Pengguna & Akses"}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Seluruh kredensial disimpan terenkripsi (AES-256-GCM) di Neon DB dan berlaku global. Pengaturan khusus jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
+              {isSuperAdmin ? (
+                <>
+                  Seluruh kredensial disimpan terenkripsi (AES-256-GCM) di Neon DB dan berlaku global. Pengaturan khusus jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
+                </>
+              ) : (
+                <>
+                  Kelola akun Kepala Divisi dan Member proyek. Pengaturan jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
+                </>
+              )}
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadMessagingStatus()}
-          disabled={loadingMsgCfg}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200/90 rounded-lg hover:bg-slate-100 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingMsgCfg ? "animate-spin" : ""}`} />
-          <span>Muat Ulang Status</span>
-        </button>
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={() => void loadMessagingStatus()}
+            disabled={loadingMsgCfg}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200/90 rounded-lg hover:bg-slate-100 cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingMsgCfg ? "animate-spin" : ""}`} />
+            <span>Muat Ulang Status</span>
+          </button>
+        )}
       </section>
 
       {/* Tabs */}
       <div className="bg-white border border-slate-200/90 rounded-xl p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex items-center gap-1 overflow-x-auto">
-        {tabs.map((item) => {
+        {visibleTabs.map((item) => {
           const Icon = item.icon;
-          const isActive = tab === item.id;
+          const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
@@ -540,7 +555,7 @@ export function SystemSettingsView({
       </div>
 
       {/* TAB 1: AI Provider & Model */}
-      {tab === "ai" && (
+      {isSuperAdmin && activeTab === "ai" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <section className="xl:col-span-8 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -658,7 +673,7 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 2: Email (Resend), WhatsApp (Fonnte) & Autopilot */}
-      {tab === "messaging" && (
+      {isSuperAdmin && activeTab === "messaging" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           {/* Email Resend Config */}
@@ -1151,12 +1166,12 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 2.5: Pengguna & Hak Akses */}
-      {tab === "users" && (
+      {activeTab === "users" && (
         <UserManagementPanel currentUser={currentUser} departments={departments} />
       )}
 
       {/* TAB 3: Neon DB & Cloud */}
-      {tab === "neon" && (
+      {isSuperAdmin && activeTab === "neon" && (
         <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -1237,7 +1252,7 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 4: Cadangan & Reset Data */}
-      {tab === "backup" && (
+      {isSuperAdmin && activeTab === "backup" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <section className="xl:col-span-7 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
             <div>

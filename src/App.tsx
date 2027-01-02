@@ -389,13 +389,13 @@ export default function App() {
   // Guard activeView if role loses access
   useEffect(() => {
     if (!currentUser) return;
-    if (activeView === "system-settings" && !isSuperAdmin) {
+    if (activeView === "system-settings" && !isAdminOrAbove) {
       setActiveView("dashboard");
     }
     if (activeView === "settings" && !isAdminOrAbove) {
       setActiveView("dashboard");
     }
-  }, [currentUser, activeView, isSuperAdmin, isAdminOrAbove]);
+  }, [currentUser, activeView, isAdminOrAbove]);
 
   // Restore Neon Auth session on load / auth change (lazy-loads SDK only when configured)
   useEffect(() => {
@@ -1777,7 +1777,7 @@ export default function App() {
       key: "system",
       title: t("Sistem & Panduan", "System & Help"),
       items: [
-        ...(isSuperAdmin
+        ...(isAdminOrAbove
           ? [{ id: "system-settings" as AppView, label: t("Pengaturan", "Settings"), icon: Settings }]
           : []),
         { id: "guide", label: t("Panduan Sistem", "System Guide"), icon: HelpCircle },
@@ -1812,7 +1812,7 @@ export default function App() {
     projectConfig.projectLead === DEFAULT_PROJECT_CONFIG.projectLead;
 
   const navigateView = (view: AppView) => {
-    if (view === "system-settings" && !isSuperAdmin) return;
+    if (view === "system-settings" && !isAdminOrAbove) return;
     if (view === "settings" && !isAdminOrAbove) return;
     setActiveView(view);
   };
@@ -2427,7 +2427,7 @@ export default function App() {
                             : t("Mulai Project Baru", "Start New Project")}
                         </span>
                       </button>
-                      {isSuperAdmin && (
+                      {isAdminOrAbove && (
                         <button
                           type="button"
                           onClick={() => setActiveView("system-settings")}
@@ -2585,7 +2585,7 @@ export default function App() {
             />
           )}
 
-          {activeView === "system-settings" && isSuperAdmin && (
+          {activeView === "system-settings" && isAdminOrAbove && (
             <SystemSettingsView
               currentUser={currentUser}
               departments={departments}
