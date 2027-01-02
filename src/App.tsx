@@ -2518,6 +2518,15 @@ export default function App() {
           )}
           </Suspense>
         </main>
+        <footer
+          data-no-translate="true"
+          className="mt-auto border-t border-slate-200/80 bg-white/80 px-4 sm:px-6 lg:px-8 xl:px-10 py-3.5 text-[11px] text-slate-500"
+        >
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-1.5">
+            <span>© 2026 Mobeng — Product &amp; Service Development. All rights reserved.</span>
+            <span className="text-slate-400">LaunchTrack · Project Management Office</span>
+          </div>
+        </footer>
       </div>
 
       {toast && (

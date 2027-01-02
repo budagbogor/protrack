@@ -178,9 +178,9 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-slate-500">
-          <span>LaunchTrack · Project Management Office</span>
-          <span>{t("Khusus Pengguna Terdaftar", "Authorized Access Only")}</span>
+        <div className="flex items-center justify-between gap-4 text-[11px] text-slate-500">
+          <span data-no-translate="true">© 2026 Mobeng — Product &amp; Service Development. All rights reserved.</span>
+          <span className="shrink-0">{t("Khusus Pengguna Terdaftar", "Authorized Access Only")}</span>
         </div>
       </aside>
 
@@ -362,6 +362,12 @@ export function LoginScreen({ needsBootstrap, onAuthenticated }: LoginScreenProp
             )}
           </form>
         </div>
+        <footer
+          data-no-translate="true"
+          className="lg:hidden mt-6 text-center text-[11px] text-slate-500 px-4"
+        >
+          © 2026 Mobeng — Product &amp; Service Development. All rights reserved.
+        </footer>
       </main>
     </div>
   );
