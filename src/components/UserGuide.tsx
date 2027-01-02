@@ -23,14 +23,16 @@ import {
   PMBOK_PHASES,
   STATUS_COLORS,
   STATUS_LABELS,
-  TaskStatus,
+  type AppUserRole,
+  type TaskStatus,
 } from "../types/actionPlan";
 
 interface UserGuideProps {
-  onOpenNewProject: () => void;
-  onOpenAddTask: () => void;
-  onOpenDeptManager: () => void;
-  onOpenResetModal: () => void;
+  userRole: AppUserRole;
+  onOpenNewProject?: () => void;
+  onOpenAddTask?: () => void;
+  onOpenDeptManager?: () => void;
+  onOpenResetModal?: () => void;
   onGoToView: (view: "dashboard" | "tracker" | "members" | "ai" | "settings") => void;
 }
 
@@ -124,23 +126,58 @@ const FAQS = [
 ];
 
 export function UserGuide({
+  userRole,
   onOpenNewProject,
   onOpenAddTask,
   onOpenDeptManager,
   onOpenResetModal,
   onGoToView,
 }: UserGuideProps) {
+  const isSuperAdmin = userRole === "super_admin";
+  const isAdminOrAbove = userRole === "super_admin" || userRole === "admin";
+  const canPlanTasks = isAdminOrAbove || userRole === "dept_lead";
+
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [setupTab, setSetupTab] = useState<GuideTab>("schedule");
 
-  const steps = [
+  const activeTab: GuideTab =
+    !isSuperAdmin &&
+    (setupTab === "resend" || setupTab === "fonnte" || setupTab === "autopilot")
+      ? "schedule"
+      : setupTab;
+
+  const visibleRoleCards = isSuperAdmin
+    ? ROLE_CARDS
+    : ROLE_CARDS.filter((c) => c.role !== "Super Admin");
+
+  const visibleFaqs = FAQS.filter((faq) => {
+    if (!isSuperAdmin && faq.q.includes("API Key AI")) return false;
+    return true;
+  }).map((faq) => {
+    if (!isSuperAdmin && faq.q.includes("salah menghapus tugas")) {
+      return {
+        ...faq,
+        a: "Segera setelah menghapus tugas, klik tombol 'Urungkan' di notifikasi pojok kanan bawah untuk memulihkannya. Untuk cadangan offline, gunakan menu 'Laporan' untuk mengunduh Laporan PDF atau Ekspor Excel (.xlsx).",
+      };
+    }
+    return faq;
+  });
+
+  const steps: Array<{
+    num: string;
+    title: string;
+    desc: string;
+    icon: typeof FolderPlus;
+    actionLabel: string;
+    onAction?: () => void;
+  }> = [
     {
       num: "01",
       title: "Buat Project & Tujuan Bersama",
       desc: "Klik Mulai Project Baru di sidebar kiri. Isi identitas, jadwal, mode hari kerja, divisi, lalu tetapkan Tujuan Bersama & KPI di Ringkasan Eksekutif.",
       icon: FolderPlus,
       actionLabel: "Mulai Project Baru",
-      onAction: onOpenNewProject,
+      onAction: isAdminOrAbove ? onOpenNewProject : undefined,
     },
     {
       num: "02",
@@ -148,7 +185,7 @@ export function UserGuide({
       desc: "Tiap divisi mengisi kegiatan lengkap dengan Lead/Kolaborator atau All Team, Predecessor (FS/SS/FF/SF/Manual), Bobot (1–10), dan tautan KPI.",
       icon: Plus,
       actionLabel: "Tambah Rencana",
-      onAction: onOpenAddTask,
+      onAction: canPlanTasks ? onOpenAddTask : undefined,
     },
     {
       num: "03",
@@ -194,24 +231,28 @@ export function UserGuide({
       icon: Target,
       activeClass: "bg-teal-600 text-white border-teal-600",
     },
-    {
-      id: "resend",
-      label: "3. Email Otomatis (Resend)",
-      icon: Mail,
-      activeClass: "bg-blue-600 text-white border-blue-600",
-    },
-    {
-      id: "fonnte",
-      label: "4. WhatsApp & Grup (Fonnte)",
-      icon: MessageCircle,
-      activeClass: "bg-emerald-600 text-white border-emerald-600",
-    },
-    {
-      id: "autopilot",
-      label: "5. Layanan AI, Jadwal & Env",
-      icon: BellRing,
-      activeClass: "bg-slate-900 text-white border-slate-900",
-    },
+    ...(isSuperAdmin
+      ? [
+          {
+            id: "resend" as GuideTab,
+            label: "3. Email Otomatis (Resend)",
+            icon: Mail,
+            activeClass: "bg-blue-600 text-white border-blue-600",
+          },
+          {
+            id: "fonnte" as GuideTab,
+            label: "4. WhatsApp & Grup (Fonnte)",
+            icon: MessageCircle,
+            activeClass: "bg-emerald-600 text-white border-emerald-600",
+          },
+          {
+            id: "autopilot" as GuideTab,
+            label: "5. Layanan AI, Jadwal & Env",
+            icon: BellRing,
+            activeClass: "bg-slate-900 text-white border-slate-900",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -223,18 +264,22 @@ export function UserGuide({
             Pusat Panduan &amp; Dokumentasi LaunchTrack
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Panduan lengkap alur kerja 4 peran, penjadwalan MS Project, KPI bersama, persetujuan rencana, intervensi leader, serta integrasi AI, Email &amp; WhatsApp.
+            {isSuperAdmin
+              ? "Panduan lengkap alur kerja 4 peran, penjadwalan MS Project, KPI bersama, persetujuan rencana, intervensi leader, serta integrasi AI, Email & WhatsApp."
+              : "Panduan lengkap alur kerja tim, penjadwalan MS Project, KPI bersama, persetujuan rencana, dan intervensi leader."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenDeptManager}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
-          >
-            <Building2 className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-            <span>Kelola Divisi</span>
-          </button>
+          {isAdminOrAbove && onOpenDeptManager && (
+            <button
+              type="button"
+              onClick={onOpenDeptManager}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200/90 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <span>Kelola Divisi</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onGoToView("dashboard")}
@@ -269,35 +314,43 @@ export function UserGuide({
                   {step.desc}
                 </p>
               </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={step.onAction}
-                  className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors cursor-pointer"
-                >
-                  {step.actionLabel}
-                </button>
-              </div>
+              {step.onAction && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={step.onAction}
+                    className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100/70 transition-colors cursor-pointer"
+                  >
+                    {step.actionLabel}
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
       </section>
 
-      {/* Matriks 4 Peran */}
+      {/* Matriks Peran */}
       <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Shield className="w-4 h-4 text-blue-600 shrink-0" aria-hidden="true" />
           <div>
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-              Matriks 4 Peran &amp; Hak Akses
+              {isSuperAdmin ? "Matriks 4 Peran & Hak Akses" : "Matriks Peran & Hak Akses"}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Pembagian wewenang jelas antara pengelola sistem, Project Leader, Kepala Divisi, dan pelaksana.
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {ROLE_CARDS.map((card) => (
+        <div
+          className={
+            isSuperAdmin
+              ? "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+              : "grid grid-cols-1 sm:grid-cols-3 gap-4"
+          }
+        >
+          {visibleRoleCards.map((card) => (
             <div
               key={card.role}
               className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2.5"
@@ -328,16 +381,20 @@ export function UserGuide({
         <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-              Panduan Mendalam Fitur &amp; Integrasi Otomatis
+              {isSuperAdmin
+                ? "Panduan Mendalam Fitur & Integrasi Otomatis"
+                : "Panduan Mendalam Fitur Proyek"}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pilih topik di bawah untuk mempelajari penjadwalan, tata kelola KPI &amp; intervensi, serta pengaturan AI, Resend, dan Fonnte.
+              {isSuperAdmin
+                ? "Pilih topik di bawah untuk mempelajari penjadwalan, tata kelola KPI & intervensi, serta pengaturan AI, Resend, dan Fonnte."
+                : "Pilih topik di bawah untuk mempelajari penjadwalan, kolaborasi lintas divisi, KPI bersama, serta alur persetujuan dan intervensi."}
             </p>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
             {guideTabs.map((item) => {
               const Icon = item.icon;
-              const active = setupTab === item.id;
+              const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
@@ -358,7 +415,7 @@ export function UserGuide({
         </div>
 
         <div className="p-5 sm:p-6 space-y-4">
-          {setupTab === "schedule" && (
+          {activeTab === "schedule" && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               <div className="xl:col-span-7 space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
@@ -431,7 +488,7 @@ export function UserGuide({
             </div>
           )}
 
-          {setupTab === "governance" && (
+          {activeTab === "governance" && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
               <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
                 <div className="flex items-center gap-2 font-bold text-slate-900">
@@ -485,7 +542,7 @@ export function UserGuide({
             </div>
           )}
 
-          {setupTab === "resend" && (
+          {isSuperAdmin && activeTab === "resend" && (
             <div className="space-y-4">
               <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
                 <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
@@ -558,7 +615,7 @@ export function UserGuide({
             </div>
           )}
 
-          {setupTab === "fonnte" && (
+          {isSuperAdmin && activeTab === "fonnte" && (
             <div className="space-y-4">
               <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
                 <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
@@ -619,7 +676,7 @@ export function UserGuide({
             </div>
           )}
 
-          {setupTab === "autopilot" && (
+          {isSuperAdmin && activeTab === "autopilot" && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed space-y-1.5">
                 <p>
@@ -701,14 +758,16 @@ export function UserGuide({
               <Users className="w-3.5 h-3.5 text-blue-600" aria-hidden="true" />
               <span>Buka Member Proyek</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onGoToView("settings")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-              <span>Buka Konfigurasi Proyek</span>
-            </button>
+            {isAdminOrAbove && (
+              <button
+                type="button"
+                onClick={() => onGoToView("settings")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                <span>Buka Konfigurasi Proyek</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onGoToView("ai")}
@@ -758,13 +817,15 @@ export function UserGuide({
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
               Arti Warna Status &amp; Persetujuan
             </h3>
-            <button
-              type="button"
-              onClick={onOpenResetModal}
-              className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
-            >
-              Pengaturan &amp; Reset
-            </button>
+            {isSuperAdmin && onOpenResetModal && (
+              <button
+                type="button"
+                onClick={onOpenResetModal}
+                className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+              >
+                Pengaturan &amp; Reset
+              </button>
+            )}
           </div>
           <div className="divide-y divide-slate-100">
             {statusList.map((item) => {
@@ -813,7 +874,7 @@ export function UserGuide({
             Pertanyaan yang Sering Ditanyakan (FAQ)
           </h3>
           <div className="divide-y divide-slate-100 border border-slate-200/90 rounded-xl overflow-hidden">
-            {FAQS.map((faq, idx) => {
+            {visibleFaqs.map((faq, idx) => {
               const isOpen = openFaq === idx;
               return (
                 <div key={faq.q} className="bg-white">

@@ -1811,7 +1811,14 @@ export default function App() {
     projectConfig.projectCode === DEFAULT_PROJECT_CONFIG.projectCode &&
     projectConfig.projectLead === DEFAULT_PROJECT_CONFIG.projectLead;
 
+  const navigateView = (view: AppView) => {
+    if (view === "system-settings" && !isSuperAdmin) return;
+    if (view === "settings" && !isAdminOrAbove) return;
+    setActiveView(view);
+  };
+
   const openAddTaskModal = () => {
+    if (!canPlanTasks) return;
     if (isPlaceholderProject) {
       showToast(
         "Buat proyek utama terlebih dahulu melalui Mulai Project Baru.",
@@ -2601,11 +2608,12 @@ export default function App() {
 
           {activeView === "guide" && (
             <UserGuide
-              onOpenNewProject={() => setNewProjectWizardOpen(true)}
-              onOpenAddTask={openAddTaskModal}
-              onOpenDeptManager={() => setDeptModalOpen(true)}
-              onOpenResetModal={() => setActiveView("system-settings")}
-              onGoToView={(v) => setActiveView(v)}
+              userRole={currentUser.role}
+              onOpenNewProject={isAdminOrAbove ? () => setNewProjectWizardOpen(true) : undefined}
+              onOpenAddTask={canPlanTasks ? openAddTaskModal : undefined}
+              onOpenDeptManager={isAdminOrAbove ? () => setDeptModalOpen(true) : undefined}
+              onOpenResetModal={isSuperAdmin ? () => navigateView("system-settings") : undefined}
+              onGoToView={navigateView}
             />
           )}
           </Suspense>
@@ -2672,7 +2680,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {taskFormOpen && (
+      {taskFormOpen && canPlanTasks && (
         <Suspense fallback={null}>
           <TaskFormModal
             isOpen={taskFormOpen}
@@ -2698,7 +2706,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {deptModalOpen && (
+      {deptModalOpen && isAdminOrAbove && (
         <Suspense fallback={null}>
           <DepartmentModal
             isOpen={deptModalOpen}
@@ -2712,7 +2720,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {dataModalOpen && (
+      {dataModalOpen && isSuperAdmin && (
         <Suspense fallback={null}>
           <DataManagementModal
             isOpen={dataModalOpen}
@@ -2728,7 +2736,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {newProjectWizardOpen && (
+      {newProjectWizardOpen && isAdminOrAbove && (
         <Suspense fallback={null}>
           <NewProjectWizard
             isOpen={newProjectWizardOpen}
@@ -2739,7 +2747,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {neonModalOpen && (
+      {neonModalOpen && isSuperAdmin && (
         <Suspense fallback={null}>
           <NeonAuthModal
             isOpen={neonModalOpen}
@@ -2753,7 +2761,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {aiProviderModalOpen && (
+      {aiProviderModalOpen && isSuperAdmin && (
         <Suspense fallback={null}>
           <AiProviderModal
             isOpen={aiProviderModalOpen}
