@@ -386,7 +386,7 @@ const DYNAMIC_PATTERNS: Array<[RegExp, (...args: string[]) => string]> = [
 ];
 
 export function translateUiText(input: string): string {
-  if (!input) return input;
+  if (!input || !/[A-Za-z]/.test(input)) return input;
   const match = input.match(/^(\s*)([\s\S]*?)(\s*)$/);
   if (!match) return input;
   const [, leading, core, trailing] = match;

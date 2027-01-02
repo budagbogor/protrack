@@ -21,22 +21,46 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ActionPlanTracker } from "./components/ActionPlanTracker";
 import type { PublicAiConfigStatus } from "./components/AiProviderModal";
-import { ExecutiveDashboard } from "./components/ExecutiveDashboard";
-import {
-  DataManagementModal,
-  DepartmentModal,
-  TaskFormModal,
-  UpdateProgressModal,
-} from "./components/Modals";
 import type { NeonSessionUser } from "./components/NeonAuthModal";
-import { LoginScreen } from "./components/LoginScreen";
-import { NotificationDrawer } from "./components/NotificationDrawer";
 import { LanguageSwitch, useLanguage } from "./i18n/LanguageContext";
 
+const loadExecutiveDashboard = () => import("./components/ExecutiveDashboard");
+const loadActionPlanTracker = () => import("./components/ActionPlanTracker");
+const loadTimelineGantt = () => import("./components/TimelineGantt");
+const loadProjectMembersView = () => import("./components/ProjectMembersView");
+const loadAiMonitoringPanel = () => import("./components/AiMonitoringPanel");
+const loadProjectSettings = () => import("./components/ProjectSettings");
+const loadSystemSettingsView = () => import("./components/SystemSettingsView");
+const loadUserGuide = () => import("./components/UserGuide");
+const loadModals = () => import("./components/Modals");
+
+const ExecutiveDashboard = lazy(() =>
+  loadExecutiveDashboard().then((m) => ({ default: m.ExecutiveDashboard }))
+);
+const ActionPlanTracker = lazy(() =>
+  loadActionPlanTracker().then((m) => ({ default: m.ActionPlanTracker }))
+);
+const LoginScreen = lazy(() =>
+  import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen }))
+);
+const NotificationDrawer = lazy(() =>
+  import("./components/NotificationDrawer").then((m) => ({ default: m.NotificationDrawer }))
+);
+const UpdateProgressModal = lazy(() =>
+  loadModals().then((m) => ({ default: m.UpdateProgressModal }))
+);
+const TaskFormModal = lazy(() =>
+  loadModals().then((m) => ({ default: m.TaskFormModal }))
+);
+const DepartmentModal = lazy(() =>
+  loadModals().then((m) => ({ default: m.DepartmentModal }))
+);
+const DataManagementModal = lazy(() =>
+  loadModals().then((m) => ({ default: m.DataManagementModal }))
+);
 const AiMonitoringPanel = lazy(() =>
-  import("./components/AiMonitoringPanel").then((m) => ({ default: m.AiMonitoringPanel }))
+  loadAiMonitoringPanel().then((m) => ({ default: m.AiMonitoringPanel }))
 );
 const AiProviderModal = lazy(() =>
   import("./components/AiProviderModal").then((m) => ({ default: m.AiProviderModal }))
@@ -51,27 +75,62 @@ const NeonAuthModal = lazy(() =>
   import("./components/NeonAuthModal").then((m) => ({ default: m.NeonAuthModal }))
 );
 const ProjectMembersView = lazy(() =>
-  import("./components/ProjectMembersView").then((m) => ({ default: m.ProjectMembersView }))
+  loadProjectMembersView().then((m) => ({ default: m.ProjectMembersView }))
 );
 const ProjectSettings = lazy(() =>
-  import("./components/ProjectSettings").then((m) => ({ default: m.ProjectSettings }))
+  loadProjectSettings().then((m) => ({ default: m.ProjectSettings }))
 );
 const SystemSettingsView = lazy(() =>
-  import("./components/SystemSettingsView").then((m) => ({ default: m.SystemSettingsView }))
+  loadSystemSettingsView().then((m) => ({ default: m.SystemSettingsView }))
 );
 const TimelineGantt = lazy(() =>
-  import("./components/TimelineGantt").then((m) => ({ default: m.TimelineGantt }))
+  loadTimelineGantt().then((m) => ({ default: m.TimelineGantt }))
 );
 const UserGuide = lazy(() =>
-  import("./components/UserGuide").then((m) => ({ default: m.UserGuide }))
+  loadUserGuide().then((m) => ({ default: m.UserGuide }))
 );
-import { authClient, getAccessToken } from "./lib/neonAuth";
+
+const HAS_NEON_AUTH = Boolean(
+  (import.meta.env.VITE_NEON_AUTH_URL as string | undefined)?.trim()
+);
+const HAS_NEON_REALTIME = Boolean(
+  (import.meta.env.VITE_NEON_REALTIME_URL as string | undefined)?.trim()
+);
+
+async function loadNeonAccessToken(): Promise<string | null> {
+  if (!HAS_NEON_AUTH) return null;
+  const mod = await import("./lib/neonAuth");
+  return mod.getAccessToken();
+}
+
+function prefetchView(view: AppView): void {
+  switch (view) {
+    case "dashboard":
+      void loadExecutiveDashboard();
+      break;
+    case "tracker":
+      void loadActionPlanTracker();
+      void loadTimelineGantt();
+      break;
+    case "members":
+      void loadProjectMembersView();
+      break;
+    case "ai":
+      void loadAiMonitoringPanel();
+      break;
+    case "settings":
+      void loadProjectSettings();
+      break;
+    case "system-settings":
+      void loadSystemSettingsView();
+      break;
+    case "guide":
+      void loadUserGuide();
+      break;
+  }
+}
+
 import { recalculateDependentTasks } from "./utils/taskDependencies";
-import {
-  fetchSealedLiveQuery,
-  realtimeClient,
-  type LiveTaskRow,
-} from "./lib/neonRealtime";
 import {
   ALL_TEAM_DEPARTMENT,
   ActionTask,
@@ -328,28 +387,30 @@ export default function App() {
     }
   }, [currentUser, activeView, isSuperAdmin, isAdminOrAbove]);
 
-  // Restore Neon Auth session on load / auth change
+  // Restore Neon Auth session on load / auth change (lazy-loads SDK only when configured)
   useEffect(() => {
-    if (!authClient) return;
+    if (!HAS_NEON_AUTH) return;
     let cancelled = false;
-    void authClient
-      .getSession()
-      .then((res) => {
+    void (async () => {
+      try {
+        const { authClient } = await import("./lib/neonAuth");
+        if (!authClient || cancelled) return;
+        const res = await authClient.getSession();
         if (cancelled) return;
         const u = res?.data?.user;
         setNeonUser(u ? { id: u.id, email: u.email, name: u.name } : null);
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setNeonUser(null);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
   }, [authRefreshKey]);
 
-  // Subscribe to Neon Realtime live task updates when signed in
+  // Subscribe to Neon Realtime live task updates when signed in (lazy-loads SDK only when configured)
   useEffect(() => {
-    if (!neonUser || !realtimeClient) {
+    if (!neonUser || !HAS_NEON_REALTIME) {
       setRealtimeStatus("Tidak aktif");
       return;
     }
@@ -359,7 +420,16 @@ export default function App() {
 
     void (async () => {
       try {
-        const sealed = await fetchSealedLiveQuery<LiveTaskRow>("tasks");
+        const { fetchSealedLiveQuery, realtimeClient } = await import("./lib/neonRealtime");
+        if (!realtimeClient || !active) return;
+        const sealed = await fetchSealedLiveQuery<{
+          pk: string;
+          project_id: string;
+          id: string;
+          title: string;
+          data: unknown;
+          updated_at: string;
+        }>("tasks");
         if (!active) return;
         const sub = realtimeClient.subscribe(sealed);
         const offState = sub.onStateChange((state) => {
@@ -377,7 +447,7 @@ export default function App() {
           if (Date.now() - lastLocalSaveAtRef.current < 2000) return;
           void (async () => {
             try {
-              const token = await getAccessToken();
+              const token = await loadNeonAccessToken();
               const headers: Record<string, string> = {};
               if (token) headers.Authorization = `Bearer ${token}`;
               const res = await fetch("/api/neon/projects", { headers });
@@ -443,7 +513,7 @@ export default function App() {
     setNeonSyncing(true);
     setDbSyncState("saving");
     try {
-      const token = neonUser ? await getAccessToken() : null;
+      const token = neonUser ? await loadNeonAccessToken() : null;
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
@@ -550,7 +620,7 @@ export default function App() {
       try {
         // Purge any stale legacy localStorage simulation data
         ProjectStore.clearAll();
-        const token = neonUser ? await getAccessToken() : null;
+        const token = neonUser ? await loadNeonAccessToken() : null;
         const headers: Record<string, string> = {};
         if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch("/api/neon/projects", { headers });
@@ -773,7 +843,7 @@ export default function App() {
     });
     void (async () => {
       try {
-        const token = neonUser ? await getAccessToken() : null;
+        const token = neonUser ? await loadNeonAccessToken() : null;
         await fetch(`/api/neon/projects/${encodeURIComponent(projectId)}`, {
           method: "DELETE",
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -1584,7 +1654,7 @@ export default function App() {
     });
     void (async () => {
       try {
-        const token = neonUser ? await getAccessToken() : null;
+        const token = neonUser ? await loadNeonAccessToken() : null;
         const res = await fetch("/api/neon/projects", {
           method: "DELETE",
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -1878,6 +1948,8 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
+                  onMouseEnter={() => prefetchView(item.id)}
+                  onFocus={() => prefetchView(item.id)}
                   onClick={() => {
                     setActiveView(item.id);
                     setMobileMenuOpen(false);
@@ -2047,14 +2119,22 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <LoginScreen
-        needsBootstrap={needsBootstrap}
-        onAuthenticated={(user) => {
-          setNeedsBootstrap(false);
-          setCurrentUser(user);
-          setActiveView("dashboard");
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs font-medium text-slate-500">
+            {t("Memuat halaman login...", "Loading sign-in screen...")}
+          </div>
+        }
+      >
+        <LoginScreen
+          needsBootstrap={needsBootstrap}
+          onAuthenticated={(user) => {
+            setNeedsBootstrap(false);
+            setCurrentUser(user);
+            setActiveView("dashboard");
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -2164,7 +2244,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>{t("Tambah Rencana", "Add Plan")}</span>
+                  <span className="hidden sm:inline">{t("Tambah Rencana", "Add Plan")}</span>
                 </button>
               )}
 
@@ -2556,66 +2636,82 @@ export default function App() {
         </div>
       )}
 
-      <UpdateProgressModal
-        task={updatingTask}
-        simulatedDate={simulatedDate}
-        currentActorName={activeActorName}
-        currentActorRole={activeActorRole}
-        teamMembers={teamMembers}
-        workdaysMode={projectConfig.workdays}
-        initialTab={updatingTaskInitialTab}
-        canIssueIntervention={isAdminOrAbove}
-        onIssueIntervention={handleIssueIntervention}
-        onSubmitRecoveryPlan={handleSubmitRecoveryPlan}
-        onResolveIntervention={handleResolveIntervention}
-        onAddComment={handleAddTaskComment}
-        onClose={() => {
-          setUpdatingTask(null);
-          setUpdatingTaskInitialTab("progress");
-        }}
-        onSave={handleSaveProgress}
-      />
+      {updatingTask && (
+        <Suspense fallback={null}>
+          <UpdateProgressModal
+            task={updatingTask}
+            simulatedDate={simulatedDate}
+            currentActorName={activeActorName}
+            currentActorRole={activeActorRole}
+            teamMembers={teamMembers}
+            workdaysMode={projectConfig.workdays}
+            initialTab={updatingTaskInitialTab}
+            canIssueIntervention={isAdminOrAbove}
+            onIssueIntervention={handleIssueIntervention}
+            onSubmitRecoveryPlan={handleSubmitRecoveryPlan}
+            onResolveIntervention={handleResolveIntervention}
+            onAddComment={handleAddTaskComment}
+            onClose={() => {
+              setUpdatingTask(null);
+              setUpdatingTaskInitialTab("progress");
+            }}
+            onSave={handleSaveProgress}
+          />
+        </Suspense>
+      )}
 
-      <TaskFormModal
-        isOpen={taskFormOpen}
-        editingTask={editingTask}
-        projects={isPlaceholderProject ? [] : projects}
-        activeProjectId={isPlaceholderProject ? "" : activeProjectId}
-        existingTasks={tasks}
-        departments={departments}
-        teamMembers={teamMembers}
-        defaultDepartment={
-          lockedDept || (activeScope === "ALL" ? departments[0] || "Operation" : activeScope)
-        }
-        projectConfig={projectConfig}
-        lockedDepartment={lockedDept}
-        onQuickAddDepartment={handleAddDepartment}
-        onQuickAddMember={handleAddMember}
-        onClose={() => {
-          setTaskFormOpen(false);
-          setEditingTask(null);
-        }}
-        onSubmit={handleSubmitTaskForm}
-      />
+      {taskFormOpen && (
+        <Suspense fallback={null}>
+          <TaskFormModal
+            isOpen={taskFormOpen}
+            editingTask={editingTask}
+            projects={isPlaceholderProject ? [] : projects}
+            activeProjectId={isPlaceholderProject ? "" : activeProjectId}
+            existingTasks={tasks}
+            departments={departments}
+            teamMembers={teamMembers}
+            defaultDepartment={
+              lockedDept || (activeScope === "ALL" ? departments[0] || "Operation" : activeScope)
+            }
+            projectConfig={projectConfig}
+            lockedDepartment={lockedDept}
+            onQuickAddDepartment={handleAddDepartment}
+            onQuickAddMember={handleAddMember}
+            onClose={() => {
+              setTaskFormOpen(false);
+              setEditingTask(null);
+            }}
+            onSubmit={handleSubmitTaskForm}
+          />
+        </Suspense>
+      )}
 
-      <DepartmentModal
-        isOpen={deptModalOpen}
-        departments={departments}
-        tasks={tasks}
-        onClose={() => setDeptModalOpen(false)}
-        onAddDepartment={handleAddDepartment}
-        onRenameDepartment={handleRenameDepartment}
-        onRemoveDepartment={handleRemoveDepartment}
-      />
+      {deptModalOpen && (
+        <Suspense fallback={null}>
+          <DepartmentModal
+            isOpen={deptModalOpen}
+            departments={departments}
+            tasks={tasks}
+            onClose={() => setDeptModalOpen(false)}
+            onAddDepartment={handleAddDepartment}
+            onRenameDepartment={handleRenameDepartment}
+            onRemoveDepartment={handleRemoveDepartment}
+          />
+        </Suspense>
+      )}
 
-      <DataManagementModal
-        isOpen={dataModalOpen}
-        totalTasks={tasks.length}
-        onClose={() => setDataModalOpen(false)}
-        onExportExcel={() => void handleExportExcel()}
-        onImportClick={() => fileInputRef.current?.click()}
-        onClearAll={handleClearAllTasks}
-      />
+      {dataModalOpen && (
+        <Suspense fallback={null}>
+          <DataManagementModal
+            isOpen={dataModalOpen}
+            totalTasks={tasks.length}
+            onClose={() => setDataModalOpen(false)}
+            onExportExcel={() => void handleExportExcel()}
+            onImportClick={() => fileInputRef.current?.click()}
+            onClearAll={handleClearAllTasks}
+          />
+        </Suspense>
+      )}
 
       {newProjectWizardOpen && (
         <Suspense fallback={null}>
@@ -2652,14 +2748,18 @@ export default function App() {
         </Suspense>
       )}
 
-      <NotificationDrawer
-        isOpen={notifDrawerOpen}
-        notifications={notifications}
-        onClose={() => setNotifDrawerOpen(false)}
-        onMarkRead={handleMarkNotifRead}
-        onMarkAllRead={handleMarkAllNotifsRead}
-        onDelete={handleDeleteNotif}
-      />
+      {notifDrawerOpen && (
+        <Suspense fallback={null}>
+          <NotificationDrawer
+            isOpen={notifDrawerOpen}
+            notifications={notifications}
+            onClose={() => setNotifDrawerOpen(false)}
+            onMarkRead={handleMarkNotifRead}
+            onMarkAllRead={handleMarkAllNotifsRead}
+            onDelete={handleDeleteNotif}
+          />
+        </Suspense>
+      )}
 
       {changePwdOpen && (
         <div

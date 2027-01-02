@@ -247,6 +247,10 @@ export function JonAssistantWidget({
           <img
             src="/jon-avatar.png"
             alt="Jon AI Assistant"
+            width={56}
+            height={56}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover scale-105"
           />
         </span>
@@ -273,6 +277,9 @@ export function JonAssistantWidget({
             <img
               src="/jon-avatar.png"
               alt="Jon AI Assistant"
+              width={40}
+              height={40}
+              decoding="async"
               className="w-full h-full object-cover scale-105"
             />
           </div>
@@ -382,6 +389,9 @@ export function JonAssistantWidget({
             <img
               src="/jon-avatar.png"
               alt="Jon"
+              width={28}
+              height={28}
+              decoding="async"
               className="w-7 h-7 rounded-full object-cover bg-white border border-slate-200 shrink-0 mt-0.5"
             />
             <div className="max-w-[86%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200/90 shadow-xs text-xs leading-relaxed text-slate-800">
@@ -455,6 +465,9 @@ export function JonAssistantWidget({
             <img
               src="/jon-avatar.png"
               alt="Jon"
+              width={28}
+              height={28}
+              decoding="async"
               className="w-7 h-7 rounded-full object-cover bg-white border border-slate-200 shrink-0"
             />
             <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200 text-xs text-slate-600 inline-flex items-center gap-2 shadow-xs">

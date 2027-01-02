@@ -983,33 +983,50 @@ export function computeDashboardMetrics(
   let overdueCount = 0;
   let notStartedCount = 0;
 
+  const effectiveStatusByTask = new Map<ActionTask, TaskStatus>();
+  const tasksByPhase = new Map<PmbokPhase, ActionTask[]>();
+
   for (const t of scopedTasks) {
     const effectiveStatus = getEffectiveTaskStatus(t, simulatedDate, config);
+    effectiveStatusByTask.set(t, effectiveStatus);
     if (effectiveStatus === "Completed") completedCount++;
     else if (effectiveStatus === "Overdue") overdueCount++;
     else if (effectiveStatus === "At Risk") atRiskCount++;
     else if (effectiveStatus === "In Progress") inProgressCount++;
     else notStartedCount++;
+
+    const phaseList = tasksByPhase.get(t.phase);
+    if (phaseList) phaseList.push(t);
+    else tasksByPhase.set(t.phase, [t]);
   }
 
-  const allDeptNames = Array.from(
-    new Set([...departments, ...allTasks.map((t) => t.department)])
-  );
+  const tasksByDepartment = new Map<string, ActionTask[]>();
+  const allDeptSet = new Set<string>(departments);
+  for (const t of allTasks) {
+    allDeptSet.add(t.department);
+    if (!effectiveStatusByTask.has(t)) {
+      effectiveStatusByTask.set(t, getEffectiveTaskStatus(t, simulatedDate, config));
+    }
+    const list = tasksByDepartment.get(t.department);
+    if (list) list.push(t);
+    else tasksByDepartment.set(t.department, [t]);
+  }
+  const allDeptNames = Array.from(allDeptSet);
 
   const departmentStats = allDeptNames.map((dept) => {
-    const deptTasks = allTasks.filter((t) => t.department === dept);
+    const deptTasks = tasksByDepartment.get(dept) ?? [];
     const total = deptTasks.length;
     const avg = weightedAverage(deptTasks, (t) => t.progress);
     const exp = weightedAverage(deptTasks, (t) =>
       getExpectedProgress(t, simulatedDate)
     );
-    const completed = deptTasks.filter(
-      (t) => getEffectiveTaskStatus(t, simulatedDate, config) === "Completed"
-    ).length;
-    const atRiskOrOverdue = deptTasks.filter((t) => {
-      const eff = getEffectiveTaskStatus(t, simulatedDate, config);
-      return eff === "At Risk" || eff === "Overdue";
-    }).length;
+    let completed = 0;
+    let atRiskOrOverdue = 0;
+    for (const t of deptTasks) {
+      const eff = effectiveStatusByTask.get(t)!;
+      if (eff === "Completed") completed++;
+      else if (eff === "At Risk" || eff === "Overdue") atRiskOrOverdue++;
+    }
 
     return {
       department: dept,
@@ -1023,19 +1040,19 @@ export function computeDashboardMetrics(
   });
 
   const phaseStats = PMBOK_PHASES.map((phase) => {
-    const phaseTasks = scopedTasks.filter((t) => t.phase === phase);
+    const phaseTasks = tasksByPhase.get(phase) ?? [];
     const total = phaseTasks.length;
     const avg = weightedAverage(phaseTasks, (t) => t.progress);
     const exp = weightedAverage(phaseTasks, (t) =>
       getExpectedProgress(t, simulatedDate)
     );
-    const completed = phaseTasks.filter(
-      (t) => getEffectiveTaskStatus(t, simulatedDate, config) === "Completed"
-    ).length;
-    const atRiskOrOverdue = phaseTasks.filter((t) => {
-      const eff = getEffectiveTaskStatus(t, simulatedDate, config);
-      return eff === "At Risk" || eff === "Overdue";
-    }).length;
+    let completed = 0;
+    let atRiskOrOverdue = 0;
+    for (const t of phaseTasks) {
+      const eff = effectiveStatusByTask.get(t)!;
+      if (eff === "Completed") completed++;
+      else if (eff === "At Risk" || eff === "Overdue") atRiskOrOverdue++;
+    }
 
     return {
       phase,

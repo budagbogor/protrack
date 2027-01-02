@@ -20,7 +20,12 @@ export function getNeonPool(): Pool | null {
   if (_pool === undefined) {
     const databaseUrl = process.env.DATABASE_URL;
     if (databaseUrl) {
-      _pool = new Pool({ connectionString: databaseUrl, max: 10 });
+      _pool = new Pool({
+        connectionString: databaseUrl,
+        max: 10,
+        idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 10_000,
+      });
       _pool.on("error", (err) => {
         console.error("[Neon Pool] idle client error:", err.message);
       });
@@ -235,14 +240,28 @@ export function createNeonRouter(): Router {
         }
 
         const incomingTasks = Array.isArray(proj.tasks) ? proj.tasks : [];
-        const keepPks: string[] = [];
+        const dedupByPk = new Map<
+          string,
+          { pk: string; id: string; title: string; payload: string }
+        >();
         for (const task of incomingTasks) {
           if (!task || typeof task.id !== "string") continue;
           const pk = `${projId}:${task.id}`;
-          keepPks.push(pk);
+          dedupByPk.set(pk, {
+            pk,
+            id: task.id,
+            title: String(task.title || "Rencana Kerja"),
+            payload: JSON.stringify(task),
+          });
+        }
+        const batchRows = Array.from(dedupByPk.values());
+        const keepPks = batchRows.map((r) => r.pk);
+
+        if (batchRows.length > 0) {
           const taskRes = await client.query(
             `INSERT INTO tasks (pk, project_id, user_id, id, title, data, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6::jsonb, now())
+             SELECT u.pk, $1, $2, u.id, u.title, u.data, now()
+             FROM UNNEST($3::text[], $4::text[], $5::text[], $6::jsonb[]) AS u(pk, id, title, data)
              ON CONFLICT (pk) DO UPDATE SET
                title = EXCLUDED.title,
                data = EXCLUDED.data,
@@ -250,12 +269,12 @@ export function createNeonRouter(): Router {
              WHERE tasks.user_id = EXCLUDED.user_id
              RETURNING pg_current_xact_id()::text AS txid`,
             [
-              pk,
               projId,
               userId,
-              task.id,
-              String(task.title || "Rencana Kerja"),
-              JSON.stringify(task),
+              keepPks,
+              batchRows.map((r) => r.id),
+              batchRows.map((r) => r.title),
+              batchRows.map((r) => r.payload),
             ]
           );
           if (taskRes.rows[0]?.txid) {

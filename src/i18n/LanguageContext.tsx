@@ -46,6 +46,7 @@ interface TrackedAttrs {
 function isSkippedElement(el: Element | null): boolean {
   if (!el) return true;
   if (SKIP_TAGS.has(el.tagName)) return true;
+  if (el.namespaceURI === "http://www.w3.org/2000/svg") return true;
   if (el.closest("[data-no-translate='true']")) return true;
   return false;
 }
@@ -113,6 +114,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     };
 
     const applyToElementAttrs = (el: Element) => {
+      if (el.namespaceURI === "http://www.w3.org/2000/svg") return;
       if (el.closest("[data-no-translate='true']")) return;
       if (SKIP_TAGS.has(el.tagName) && el.tagName !== "TEXTAREA") return;
 
@@ -141,12 +143,28 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       if (root.nodeType !== Node.ELEMENT_NODE) return;
       const el = root as Element;
       if (el.getAttribute("data-no-translate") === "true") return;
+      if (el.namespaceURI === "http://www.w3.org/2000/svg") return;
       applyToElementAttrs(el);
       if (SKIP_TAGS.has(el.tagName)) return;
 
       const walker = document.createTreeWalker(
         el,
-        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
+        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+        {
+          acceptNode(candidate) {
+            if (candidate.nodeType === Node.ELEMENT_NODE) {
+              const candEl = candidate as Element;
+              if (
+                candEl.namespaceURI === "http://www.w3.org/2000/svg" ||
+                candEl.getAttribute("data-no-translate") === "true" ||
+                SKIP_TAGS.has(candEl.tagName)
+              ) {
+                return NodeFilter.FILTER_REJECT;
+              }
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        }
       );
       let node: Node | null = walker.nextNode();
       while (node) {
@@ -161,17 +179,48 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
     walk(document.body);
 
+    const pendingNodes = new Set<Node>();
+    let flushScheduled = false;
+    let observerRef: MutationObserver | null = null;
+
+    const flushPending = () => {
+      flushScheduled = false;
+      if (pendingNodes.size === 0) return;
+      const batch = Array.from(pendingNodes);
+      pendingNodes.clear();
+      for (const n of batch) {
+        if (!n.isConnected) continue;
+        if (n.nodeType === Node.TEXT_NODE) {
+          applyToTextNode(n as Text);
+        } else if (n.nodeType === Node.ELEMENT_NODE) {
+          walk(n);
+        }
+      }
+      // Drop mutations caused by our own text/attribute writes to avoid re-entrancy
+      observerRef?.takeRecords();
+    };
+
+    const scheduleNode = (node: Node) => {
+      pendingNodes.add(node);
+      if (!flushScheduled) {
+        flushScheduled = true;
+        queueMicrotask(flushPending);
+      }
+    };
+
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === "characterData" && m.target.nodeType === Node.TEXT_NODE) {
-          applyToTextNode(m.target as Text);
+          scheduleNode(m.target);
         } else if (m.type === "attributes" && m.target.nodeType === Node.ELEMENT_NODE) {
           applyToElementAttrs(m.target as Element);
         } else if (m.type === "childList") {
-          m.addedNodes.forEach((n) => walk(n));
+          m.addedNodes.forEach((n) => scheduleNode(n));
         }
       }
+      observer.takeRecords();
     });
+    observerRef = observer;
 
     observer.observe(document.body, {
       subtree: true,
