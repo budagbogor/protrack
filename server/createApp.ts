@@ -576,15 +576,15 @@ export function createApiApp(): express.Express {
   );
 
   // RBAC route guards for existing API endpoints
-  app.use("/api/ai-config/models", requireRoles(["super_admin"]));
-  app.use("/api/ai-config/test", requireRoles(["super_admin"]));
-  app.use("/api/ai-config/save", requireRoles(["super_admin"]));
-  app.delete("/api/ai-config", requireRoles(["super_admin"]));
+  app.use("/api/ai-config/models", requireRoles(["super_admin", "admin"]));
+  app.use("/api/ai-config/test", requireRoles(["super_admin", "admin"]));
+  app.use("/api/ai-config/save", requireRoles(["super_admin", "admin"]));
+  app.delete("/api/ai-config", requireRoles(["super_admin", "admin"]));
   app.use("/api/ai-config/status", requireAuth);
-  app.use("/api/messaging-config", requireRoles(["super_admin"]));
-  app.post("/api/email/test", requireRoles(["super_admin"]));
-  app.post("/api/whatsapp/test", requireRoles(["super_admin"]));
-  app.post("/api/whatsapp/groups", requireRoles(["super_admin"]));
+  app.use("/api/messaging-config", requireRoles(["super_admin", "admin"]));
+  app.post("/api/email/test", requireRoles(["super_admin", "admin"]));
+  app.post("/api/whatsapp/test", requireRoles(["super_admin", "admin"]));
+  app.post("/api/whatsapp/groups", requireRoles(["super_admin", "admin"]));
   app.post("/api/email/send", requireRoles(["super_admin", "admin"]));
   app.post("/api/email/send-batch", requireRoles(["super_admin", "admin"]));
   app.post("/api/email/autopilot-run", requireRoles(["super_admin", "admin"]));
@@ -1281,6 +1281,7 @@ ${taskSummary}`;
         fromName: typeof req.body?.fromName === "string" ? sanitizeText(req.body.fromName, 80) : undefined,
         fromAddress: typeof req.body?.fromAddress === "string" ? sanitizeText(req.body.fromAddress, 254) : undefined,
         managerEmail: typeof req.body?.managerEmail === "string" ? sanitizeText(req.body.managerEmail, 254) : undefined,
+        keepExistingManagerEmail: Boolean(req.body?.keepExistingManagerEmail),
         autopilotEnabled: typeof req.body?.autopilotEnabled === "boolean" ? req.body.autopilotEnabled : undefined,
         autopilotSendHour:
           req.body?.autopilotSendHour !== undefined ? Number(req.body.autopilotSendHour) : undefined,
@@ -1310,6 +1311,7 @@ ${taskSummary}`;
         countryCode: typeof req.body?.countryCode === "string" ? sanitizeText(req.body.countryCode, 6) : undefined,
         defaultGroupId:
           typeof req.body?.defaultGroupId === "string" ? sanitizeText(req.body.defaultGroupId, 60) : undefined,
+        keepExistingGroupId: Boolean(req.body?.keepExistingGroupId),
       });
       res.json({ ok: true, ...status });
     } catch (err) {

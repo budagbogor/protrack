@@ -340,7 +340,6 @@ export default function App() {
   const [pwdBusy, setPwdBusy] = useState(false);
   const [pwdError, setPwdError] = useState<string | null>(null);
 
-  const isSuperAdmin = currentUser?.role === "super_admin";
   const isAdminOrAbove =
     currentUser?.role === "super_admin" || currentUser?.role === "admin";
   const isDeptLead = currentUser?.role === "dept_lead";
@@ -2556,7 +2555,7 @@ export default function App() {
               teamMembers={teamMembers}
               aiConfigStatus={aiConfigStatus}
               onOpenAiProviderModal={
-                isSuperAdmin ? () => setAiProviderModalOpen(true) : undefined
+                isAdminOrAbove ? () => setAiProviderModalOpen(true) : undefined
               }
               onPushNotification={handlePushNotification}
               onReassignTask={isAdminOrAbove ? handleReassignTask : undefined}
@@ -2747,7 +2746,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {neonModalOpen && isSuperAdmin && (
+      {neonModalOpen && isAdminOrAbove && (
         <Suspense fallback={null}>
           <NeonAuthModal
             isOpen={neonModalOpen}
@@ -2761,7 +2760,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {aiProviderModalOpen && isSuperAdmin && (
+      {aiProviderModalOpen && isAdminOrAbove && (
         <Suspense fallback={null}>
           <AiProviderModal
             isOpen={aiProviderModalOpen}
@@ -2983,7 +2982,7 @@ export default function App() {
           projects={isPlaceholderProject ? [] : projects}
           activeProjectId={isPlaceholderProject ? "" : activeProjectId}
           aiConfigStatus={aiConfigStatus}
-          onOpenAiSettings={isSuperAdmin ? () => setActiveView("system-settings") : undefined}
+          onOpenAiSettings={isAdminOrAbove ? () => setActiveView("system-settings") : undefined}
         />
       </Suspense>
     </div>

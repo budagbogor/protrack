@@ -35,7 +35,6 @@ interface EmailVaultStatus {
   isSandboxSender: boolean;
   managerEmailConfigured: boolean;
   managerEmailMasked: string | null;
-  managerEmailValue?: string;
   autopilotEnabled: boolean;
   autopilotSendHour: number;
   autopilotIntervalMinutes: number;
@@ -51,7 +50,6 @@ interface WhatsappVaultStatus {
   countryCode: string;
   defaultGroupConfigured: boolean;
   defaultGroupMasked: string | null;
-  defaultGroupIdValue?: string;
   source: "vault" | "env" | "none";
   keyFingerprint: string | null;
   keyLength: number;
@@ -99,6 +97,15 @@ interface SystemSettingsViewProps {
 
 type SettingsTab = "ai" | "messaging" | "users" | "neon" | "backup";
 
+function maskEmailDisplay(email: string): string {
+  const trimmed = email.trim();
+  const at = trimmed.indexOf("@");
+  if (at <= 0) return "••••••";
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1);
+  return `${local.slice(0, 2)}${"*".repeat(Math.max(3, local.length - 2))}@${domain}`;
+}
+
 export function SystemSettingsView({
   currentUser,
   departments,
@@ -117,14 +124,10 @@ export function SystemSettingsView({
   onImportExcelClick,
   onClearAllTasks,
 }: SystemSettingsViewProps) {
-  const isSuperAdmin = currentUser.role === "super_admin";
-  const [tab, setTab] = useState<SettingsTab>(isSuperAdmin ? "ai" : "users");
-  // Non-Super Admin (Admin) users have access to users & backup tabs without exposing credentials.
-  const activeTab: SettingsTab = isSuperAdmin
-    ? tab
-    : tab === "backup"
-    ? "backup"
-    : "users";
+  const isAdminOrAbove =
+    currentUser.role === "super_admin" || currentUser.role === "admin";
+  const [tab, setTab] = useState<SettingsTab>("ai");
+  const activeTab: SettingsTab = isAdminOrAbove ? tab : "users";
 
   // Messaging Vault state (Resend + Fonnte + Autopilot)
   const [emailStatus, setEmailStatus] = useState<EmailVaultStatus | null>(null);
@@ -139,6 +142,7 @@ export function SystemSettingsView({
   const [fromName, setFromName] = useState("LaunchTrack AI Manager");
   const [fromAddress, setFromAddress] = useState("onboarding@resend.dev");
   const [managerEmail, setManagerEmail] = useState("");
+  const [replacingManagerEmail, setReplacingManagerEmail] = useState(false);
   const [autopilotEnabled, setAutopilotEnabled] = useState(false);
   const [autopilotSendHour, setAutopilotSendHour] = useState(8);
   const [autopilotIntervalMinutes, setAutopilotIntervalMinutes] = useState(60);
@@ -152,6 +156,7 @@ export function SystemSettingsView({
   const [replacingFonnteToken, setReplacingFonnteToken] = useState(false);
   const [waCountryCode, setWaCountryCode] = useState("62");
   const [waDefaultGroupId, setWaDefaultGroupId] = useState("");
+  const [replacingGroupId, setReplacingGroupId] = useState(false);
   const [savingWa, setSavingWa] = useState(false);
   const [testWaTarget, setTestWaTarget] = useState("");
   const [testingWa, setTestingWa] = useState(false);
@@ -182,7 +187,7 @@ export function SystemSettingsView({
           setEmailStatus(e);
           setFromName(e.fromName || "LaunchTrack AI Manager");
           setFromAddress(e.fromAddress || "onboarding@resend.dev");
-          setManagerEmail(e.managerEmailValue || "");
+          setReplacingManagerEmail(!e.managerEmailConfigured);
           setAutopilotEnabled(Boolean(e.autopilotEnabled));
           setAutopilotSendHour(e.autopilotSendHour ?? 8);
           setAutopilotIntervalMinutes(e.autopilotIntervalMinutes ?? 60);
@@ -192,7 +197,7 @@ export function SystemSettingsView({
           const w = data.whatsapp as WhatsappVaultStatus;
           setWaStatus(w);
           setWaCountryCode(w.countryCode || "62");
-          setWaDefaultGroupId(w.defaultGroupIdValue || "");
+          setReplacingGroupId(!w.defaultGroupConfigured);
           setReplacingFonnteToken(!w.configured);
         }
       }
@@ -210,8 +215,8 @@ export function SystemSettingsView({
   };
 
   useEffect(() => {
-    if (isSuperAdmin) void loadMessagingStatus();
-  }, [isSuperAdmin]);
+    if (isAdminOrAbove) void loadMessagingStatus();
+  }, [isAdminOrAbove]);
 
   const handleSaveEmailConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -219,6 +224,8 @@ export function SystemSettingsView({
     setEmailNotice(null);
     try {
       const keepExisting = Boolean(emailStatus?.configured) && !replacingResendKey && !resendKeyDraft.trim();
+      const keepExistingMgrEmail =
+        Boolean(emailStatus?.managerEmailConfigured) && !replacingManagerEmail && !managerEmail.trim();
       const res = await fetch("/api/messaging-config/email/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -228,6 +235,7 @@ export function SystemSettingsView({
           fromName: fromName.trim(),
           fromAddress: fromAddress.trim(),
           managerEmail: managerEmail.trim(),
+          keepExistingManagerEmail: keepExistingMgrEmail,
           autopilotEnabled,
           autopilotSendHour: Number(autopilotSendHour),
           autopilotIntervalMinutes: Number(autopilotIntervalMinutes),
@@ -237,7 +245,9 @@ export function SystemSettingsView({
       if (!res.ok) throw new Error(data.error || "Gagal menyimpan kredensial email.");
       if (data.email) setEmailStatus(data.email as EmailVaultStatus);
       setResendKeyDraft("");
+      setManagerEmail("");
       setReplacingResendKey(!data.email?.configured);
+      setReplacingManagerEmail(!data.email?.managerEmailConfigured);
       setEmailNotice({
         tone: "ok",
         text: "Kredensial Email (Resend) & jadwal Autopilot berhasil dienkripsi dan disimpan ke Neon DB.",
@@ -305,6 +315,8 @@ export function SystemSettingsView({
     setWaNotice(null);
     try {
       const keepExisting = Boolean(waStatus?.configured) && !replacingFonnteToken && !fonnteTokenDraft.trim();
+      const keepExistingGroup =
+        Boolean(waStatus?.defaultGroupConfigured) && !replacingGroupId && !waDefaultGroupId.trim();
       const res = await fetch("/api/messaging-config/whatsapp/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -313,13 +325,16 @@ export function SystemSettingsView({
           keepExistingToken: keepExisting,
           countryCode: waCountryCode.trim() || "62",
           defaultGroupId: waDefaultGroupId.trim(),
+          keepExistingGroupId: keepExistingGroup,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal menyimpan kredensial WhatsApp.");
       if (data.whatsapp) setWaStatus(data.whatsapp as WhatsappVaultStatus);
       setFonnteTokenDraft("");
+      setWaDefaultGroupId("");
       setReplacingFonnteToken(!data.whatsapp?.configured);
+      setReplacingGroupId(!data.whatsapp?.defaultGroupConfigured);
       setWaNotice({
         tone: "ok",
         text: "Kredensial WhatsApp (Fonnte) berhasil dienkripsi dan disimpan ke Neon DB.",
@@ -482,7 +497,7 @@ export function SystemSettingsView({
     },
   ];
 
-  const visibleTabs = isSuperAdmin
+  const visibleTabs = isAdminOrAbove
     ? tabs
     : tabs.filter((item) => item.id === "users" || item.id === "backup");
 
@@ -496,22 +511,14 @@ export function SystemSettingsView({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900">
-              {isSuperAdmin ? "Pusat Pengaturan Sistem & Kredensial" : "Pengaturan Akses & Cadangan Data"}
+              Pusat Pengaturan Sistem &amp; Kredensial
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isSuperAdmin ? (
-                <>
-                  Seluruh kredensial disimpan terenkripsi (AES-256-GCM) di Neon DB dan berlaku global. Pengaturan khusus jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
-                </>
-              ) : (
-                <>
-                  Kelola akun pengguna, cadangan data, dan reset workspace. Pengaturan jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
-                </>
-              )}
+              Seluruh kredensial disamarkan, terenkripsi (AES-256-GCM) di Neon DB, dan tidak dapat disalin. Pengaturan jadwal proyek ada di menu <strong>Konfigurasi Proyek</strong>.
             </p>
           </div>
         </div>
-        {isSuperAdmin && (
+        {isAdminOrAbove && (
           <button
             type="button"
             onClick={() => void loadMessagingStatus()}
@@ -561,7 +568,7 @@ export function SystemSettingsView({
       </div>
 
       {/* TAB 1: AI Provider & Model */}
-      {isSuperAdmin && activeTab === "ai" && (
+      {isAdminOrAbove && activeTab === "ai" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <section className="xl:col-span-8 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -613,7 +620,11 @@ export function SystemSettingsView({
                     : "Belum Ada"}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+              <div
+                className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1 select-none"
+                onCopy={(e) => e.preventDefault()}
+                onCut={(e) => e.preventDefault()}
+              >
                 <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Fingerprint &amp; Webhook</div>
                 <div className="font-mono text-slate-700 truncate">
                   {aiConfigStatus?.keyFingerprint || "Tanpa Key"} ·{" "}
@@ -679,7 +690,7 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 2: Email (Resend), WhatsApp (Fonnte) & Autopilot */}
-      {isSuperAdmin && activeTab === "messaging" && (
+      {isAdminOrAbove && activeTab === "messaging" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           {/* Email Resend Config */}
@@ -708,7 +719,11 @@ export function SystemSettingsView({
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700">RESEND_API_KEY</label>
                 {emailStatus?.configured && !replacingResendKey ? (
-                  <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                  <div
+                    className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs select-none"
+                    onCopy={(e) => e.preventDefault()}
+                    onCut={(e) => e.preventDefault()}
+                  >
                     <div className="text-emerald-800">
                       <span className="font-semibold">Terkunci &amp; Terenkripsi</span>{" "}
                       <span className="font-mono text-[11px]">
@@ -742,8 +757,10 @@ export function SystemSettingsView({
                     autoComplete="off"
                     value={resendKeyDraft}
                     onChange={(e) => setResendKeyDraft(e.target.value)}
+                    onCopy={(e) => e.preventDefault()}
+                    onCut={(e) => e.preventDefault()}
                     placeholder="Tempel RESEND_API_KEY (re_...) di sini..."
-                    className="masked-secret-input w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    className="masked-secret-input select-none w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
                   />
                 )}
               </div>
@@ -776,13 +793,34 @@ export function SystemSettingsView({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Email Manajer / PMO (Ringkasan Harian)
                   </label>
-                  <input
-                    type="email"
-                    value={managerEmail}
-                    onChange={(e) => setManagerEmail(e.target.value)}
-                    placeholder="opsional: pmo@perusahaan.com"
-                    className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
-                  />
+                  {emailStatus?.managerEmailConfigured && !replacingManagerEmail ? (
+                    <div
+                      className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs select-none"
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
+                    >
+                      <span className="font-mono text-slate-700 truncate">
+                        {emailStatus.managerEmailMasked}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReplacingManagerEmail(true)}
+                        className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        Ganti
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="email"
+                      value={managerEmail}
+                      onChange={(e) => setManagerEmail(e.target.value)}
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
+                      placeholder="opsional: pmo@perusahaan.com"
+                      className="masked-secret-input select-none w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -910,7 +948,11 @@ export function SystemSettingsView({
                   FONNTE_TOKEN (dari dashboard fonnte.com setelah scan QR)
                 </label>
                 {waStatus?.configured && !replacingFonnteToken ? (
-                  <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                  <div
+                    className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs select-none"
+                    onCopy={(e) => e.preventDefault()}
+                    onCut={(e) => e.preventDefault()}
+                  >
                     <div className="text-emerald-800">
                       <span className="font-semibold">Terkunci &amp; Terenkripsi</span>{" "}
                       <span className="font-mono text-[11px]">
@@ -944,8 +986,10 @@ export function SystemSettingsView({
                     autoComplete="off"
                     value={fonnteTokenDraft}
                     onChange={(e) => setFonnteTokenDraft(e.target.value)}
+                    onCopy={(e) => e.preventDefault()}
+                    onCut={(e) => e.preventDefault()}
                     placeholder="Tempel Token perangkat Fonnte di sini..."
-                    className="masked-secret-input w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
+                    className="masked-secret-input select-none w-full h-9 px-3 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-600"
                   />
                 )}
               </div>
@@ -977,13 +1021,34 @@ export function SystemSettingsView({
                       {fetchingGroups ? "Memuat..." : "Ambil Daftar Grup WA"}
                     </button>
                   </div>
-                  <input
-                    type="text"
-                    value={waDefaultGroupId}
-                    onChange={(e) => setWaDefaultGroupId(e.target.value)}
-                    placeholder="Contoh: 120363xxxxxx@g.us"
-                    className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
-                  />
+                  {waStatus?.defaultGroupConfigured && !replacingGroupId ? (
+                    <div
+                      className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs select-none"
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
+                    >
+                      <span className="font-mono text-slate-700 truncate">
+                        {waStatus.defaultGroupMasked}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReplacingGroupId(true)}
+                        className="text-[11px] font-medium text-emerald-700 hover:underline cursor-pointer shrink-0"
+                      >
+                        Ganti
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      value={waDefaultGroupId}
+                      onChange={(e) => setWaDefaultGroupId(e.target.value)}
+                      onCopy={(e) => e.preventDefault()}
+                      onCut={(e) => e.preventDefault()}
+                      placeholder="Contoh: 120363xxxxxx@g.us"
+                      className="masked-secret-input select-none w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -994,13 +1059,17 @@ export function SystemSettingsView({
                       key={g.id}
                       type="button"
                       onClick={() => {
+                        setReplacingGroupId(true);
                         setWaDefaultGroupId(g.id);
                         setTestWaTarget(g.id);
                       }}
-                      className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded text-left hover:bg-emerald-100/50 cursor-pointer"
+                      className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded text-left hover:bg-emerald-100/50 cursor-pointer select-none"
+                      onCopy={(e) => e.preventDefault()}
                     >
                       <div className="text-[11px] font-semibold text-slate-800 truncate">{g.name}</div>
-                      <div className="text-[10px] font-mono text-slate-500 truncate">{g.id}</div>
+                      <div className="text-[10px] font-mono text-slate-500 truncate">
+                        ••••{g.id.slice(-10)}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -1177,7 +1246,7 @@ export function SystemSettingsView({
       )}
 
       {/* TAB 3: Neon DB & Cloud */}
-      {isSuperAdmin && activeTab === "neon" && (
+      {isAdminOrAbove && activeTab === "neon" && (
         <section className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -1212,13 +1281,17 @@ export function SystemSettingsView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+            <div
+              className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1 select-none"
+              onCopy={(e) => e.preventDefault()}
+              onCut={(e) => e.preventDefault()}
+            >
               <div className="text-[10px] font-bold uppercase text-slate-500">Akun / Workspace</div>
               <div className="font-bold text-slate-900 truncate">
-                {neonUser ? neonUser.name || neonUser.email : "Workspace Default"}
+                {neonUser ? neonUser.name || maskEmailDisplay(neonUser.email) : "Workspace Default"}
               </div>
-              <div className="text-[11px] text-slate-500">
-                {neonUser ? neonUser.email : "Bisa login untuk workspace pribadi"}
+              <div className="text-[11px] text-slate-500 font-mono">
+                {neonUser ? maskEmailDisplay(neonUser.email) : "Bisa login untuk workspace pribadi"}
               </div>
             </div>
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">

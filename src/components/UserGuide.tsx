@@ -141,7 +141,7 @@ export function UserGuide({
   const [setupTab, setSetupTab] = useState<GuideTab>("schedule");
 
   const activeTab: GuideTab =
-    !isSuperAdmin &&
+    !isAdminOrAbove &&
     (setupTab === "resend" || setupTab === "fonnte" || setupTab === "autopilot")
       ? "schedule"
       : setupTab;
@@ -151,7 +151,7 @@ export function UserGuide({
     : ROLE_CARDS.filter((c) => c.role !== "Super Admin");
 
   const visibleFaqs = FAQS.filter((faq) => {
-    if (!isSuperAdmin && faq.q.includes("API Key AI")) return false;
+    if (!isAdminOrAbove && faq.q.includes("API Key AI")) return false;
     return true;
   }).map((faq) => {
     if (!isAdminOrAbove && faq.q.includes("salah menghapus tugas")) {
@@ -231,7 +231,7 @@ export function UserGuide({
       icon: Target,
       activeClass: "bg-teal-600 text-white border-teal-600",
     },
-    ...(isSuperAdmin
+    ...(isAdminOrAbove
       ? [
           {
             id: "resend" as GuideTab,
@@ -264,8 +264,8 @@ export function UserGuide({
             Pusat Panduan &amp; Dokumentasi LaunchTrack
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            {isSuperAdmin
-              ? "Panduan lengkap alur kerja 4 peran, penjadwalan MS Project, KPI bersama, persetujuan rencana, intervensi leader, serta integrasi AI, Email & WhatsApp."
+            {isAdminOrAbove
+              ? "Panduan lengkap alur kerja tim, penjadwalan MS Project, KPI bersama, persetujuan rencana, intervensi leader, serta integrasi AI, Email & WhatsApp."
               : "Panduan lengkap alur kerja tim, penjadwalan MS Project, KPI bersama, persetujuan rencana, dan intervensi leader."}
           </p>
         </div>
@@ -381,12 +381,12 @@ export function UserGuide({
         <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
-              {isSuperAdmin
+              {isAdminOrAbove
                 ? "Panduan Mendalam Fitur & Integrasi Otomatis"
                 : "Panduan Mendalam Fitur Proyek"}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isSuperAdmin
+              {isAdminOrAbove
                 ? "Pilih topik di bawah untuk mempelajari penjadwalan, tata kelola KPI & intervensi, serta pengaturan AI, Resend, dan Fonnte."
                 : "Pilih topik di bawah untuk mempelajari penjadwalan, kolaborasi lintas divisi, KPI bersama, serta alur persetujuan dan intervensi."}
             </p>
@@ -542,7 +542,7 @@ export function UserGuide({
             </div>
           )}
 
-          {isSuperAdmin && activeTab === "resend" && (
+          {isAdminOrAbove && activeTab === "resend" && (
             <div className="space-y-4">
               <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
                 <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
@@ -615,7 +615,7 @@ export function UserGuide({
             </div>
           )}
 
-          {isSuperAdmin && activeTab === "fonnte" && (
+          {isAdminOrAbove && activeTab === "fonnte" && (
             <div className="space-y-4">
               <ol className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-slate-700">
                 <li className="flex items-start gap-3 p-4 rounded-xl bg-slate-50/70 border border-slate-200/80">
@@ -676,7 +676,7 @@ export function UserGuide({
             </div>
           )}
 
-          {isSuperAdmin && activeTab === "autopilot" && (
+          {isAdminOrAbove && activeTab === "autopilot" && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/80 text-xs text-blue-950 leading-relaxed space-y-1.5">
                 <p>

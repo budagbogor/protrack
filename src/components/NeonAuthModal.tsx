@@ -2,6 +2,15 @@ import React, { useState } from "react";
 import { Cloud, Loader2, LogIn, LogOut, RefreshCw, UserPlus, X } from "lucide-react";
 import { authClient, isNeonAuthConfigured } from "../lib/neonAuth";
 
+function maskEmailDisplay(email: string): string {
+  const trimmed = email.trim();
+  const at = trimmed.indexOf("@");
+  if (at <= 0) return "••••••";
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1);
+  return `${local.slice(0, 2)}${"*".repeat(Math.max(3, local.length - 2))}@${domain}`;
+}
+
 export interface NeonSessionUser {
   id: string;
   email: string;
@@ -129,12 +138,12 @@ export function NeonAuthModal({
             </div>
           ) : user ? (
             <div className="space-y-4">
-              <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs space-y-1">
+              <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs space-y-1 select-none" onCopy={(e) => e.preventDefault()} onCut={(e) => e.preventDefault()}>
                 <div className="font-semibold text-emerald-900">
-                  {user.name || user.email}
+                  {user.name || maskEmailDisplay(user.email)}
                 </div>
                 <div className="text-emerald-700 font-mono text-[11px]">
-                  {user.email}
+                  {maskEmailDisplay(user.email)}
                 </div>
                 <div className="text-[11px] text-emerald-800 pt-1">
                   Status Realtime:{" "}
@@ -239,8 +248,10 @@ export function NeonAuthModal({
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onCopy={(e) => e.preventDefault()}
+                  onCut={(e) => e.preventDefault()}
                   placeholder="Minimal 8 karakter"
-                  className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                  className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 select-none"
                 />
               </div>
 

@@ -334,7 +334,6 @@ export function getPublicMessagingConfigStatus() {
       isSandboxSender: email.fromAddress.toLowerCase().endsWith("@resend.dev"),
       managerEmailConfigured: EMAIL_RE.test(email.managerEmail),
       managerEmailMasked: maskEmail(email.managerEmail),
-      managerEmailValue: email.managerEmail,
       autopilotEnabled: email.autopilotEnabled,
       autopilotSendHour: email.autopilotSendHour,
       autopilotIntervalMinutes: email.autopilotIntervalMinutes,
@@ -349,7 +348,6 @@ export function getPublicMessagingConfigStatus() {
       countryCode: wa.countryCode,
       defaultGroupConfigured: Boolean(validGroup),
       defaultGroupMasked: validGroup ? maskGroupId(validGroup) : null,
-      defaultGroupIdValue: validGroup,
       source: wa.source,
       keyFingerprint: wa.keyFingerprint,
       keyLength: wa.keyLength,
@@ -363,6 +361,7 @@ export async function saveEmailVaultConfigAsync(input: {
   fromName?: string;
   fromAddress?: string;
   managerEmail?: string;
+  keepExistingManagerEmail?: boolean;
   autopilotEnabled?: boolean;
   autopilotSendHour?: number;
   autopilotIntervalMinutes?: number;
@@ -384,9 +383,12 @@ export async function saveEmailVaultConfigAsync(input: {
     throw new Error("Format Email Pengirim tidak valid.");
   }
 
-  const managerEmail = (
-    input.managerEmail !== undefined ? input.managerEmail : existingEmail.managerEmail ?? ""
-  ).trim();
+  const cleanManagerEmail = (input.managerEmail || "").trim();
+  const managerEmail = input.keepExistingManagerEmail && !cleanManagerEmail
+    ? (existingEmail.managerEmail ?? "").trim()
+    : input.managerEmail !== undefined
+    ? cleanManagerEmail
+    : (existingEmail.managerEmail ?? "").trim();
   if (managerEmail && !EMAIL_RE.test(managerEmail)) {
     throw new Error("Format Email Manajer/PMO tidak valid.");
   }
@@ -432,6 +434,7 @@ export async function saveWhatsappVaultConfigAsync(input: {
   keepExistingToken?: boolean;
   countryCode?: string;
   defaultGroupId?: string;
+  keepExistingGroupId?: boolean;
 }) {
   await hydrateMessagingVaultFromDb();
   const current = readCached() || {};
@@ -447,9 +450,12 @@ export async function saveWhatsappVaultConfigAsync(input: {
     input.countryCode ?? existingWa.countryCode ?? "62"
   ).replace(/[^0-9]/g, "") || "62";
 
-  const defaultGroupId = (
-    input.defaultGroupId !== undefined ? input.defaultGroupId : existingWa.defaultGroupId ?? ""
-  ).trim();
+  const cleanGroup = (input.defaultGroupId || "").trim();
+  const defaultGroupId = input.keepExistingGroupId && !cleanGroup
+    ? (existingWa.defaultGroupId ?? "").trim()
+    : input.defaultGroupId !== undefined
+    ? cleanGroup
+    : (existingWa.defaultGroupId ?? "").trim();
   if (defaultGroupId && !defaultGroupId.endsWith("@g.us")) {
     throw new Error("ID Grup WhatsApp harus berakhiran @g.us (contoh: 120363xxxxxx@g.us).");
   }
